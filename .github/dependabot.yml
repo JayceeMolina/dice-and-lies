@@ -1,0 +1,9 @@
+version: 2
+updates:
+  # GitHub opens a pull request when a dependency has a security fix or update.
+  # Nothing changes until you review and merge it.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
