@@ -17,11 +17,16 @@ The game rules engine is done and tested. There is no interface yet.
 
 ## Run it
 
+Needs Node 22.12 or newer.
+
 ```bash
-npm install
+npm ci            # installs exactly what package-lock.json says (no install scripts run)
 npm test          # run the engine tests
 npm run typecheck
+npm run check:safe
 ```
+
+See `SECURITY.md` for the safety, cost and legal rules.
 
 ## Project layout
 
@@ -33,6 +38,9 @@ src/engine/
   rng.ts        seeded random numbers (reproducible matches and tests)
   match.ts      the Match class: all game rules
   match.test.ts tests, including 300 random full matches
+SECURITY.md     safety, cost and legal rules
+ASSETS.md       log of every art/sound/font asset and its license
+scripts/safety-check.mjs   dependency safety check
 ```
 
 ## How the engine is used
@@ -64,4 +72,4 @@ const view = match.viewFor(0);
 - **Scoring:** the lowest distance to the target wins. A tie means no loser.
 - **Fate Roulette:** the loser's elimination chance is 1/6, 1/5, 1/4, 1/3, 1/2, then certain.
 
-The full rules live in the design doc, "LUCKBOUND Gameplay Rules v1".
+The full rules live in the design doc (currently titled "LUCKBOUND Gameplay Rules v1", to be renamed to match the game).

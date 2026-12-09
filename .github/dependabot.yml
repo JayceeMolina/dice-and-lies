@@ -6,4 +6,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Wait a week before proposing brand-new releases, so malicious or broken
+    # versions are usually caught first. Security fixes are not delayed.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
