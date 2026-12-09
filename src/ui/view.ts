@@ -1,0 +1,491 @@
+import { CARD_DEFS } from '../engine/cards';
+import { MAX_FACE_DOWN, lossesToChance } from '../engine/config';
+import type { Action, Card, CardCategory, CardParams, MatchView, PlayerId } from '../engine/types';
+import { CATEGORY_LABELS, inputsFor } from './cardInputs';
+import { h, type Child } from './dom';
+import { YOU, type Game } from './game';
+import { odds } from './text';
+
+/** What you have selected on screen. Lives only in the browser, never in the engine. */
+export interface UiState {
+  selected: { cardId: number; down: boolean } | null;
+  params: CardParams;
+  link: number | null;
+}
+
+export const freshUi = (): UiState => ({ selected: null, params: {}, link: null });
+
+interface Ctx {
+  game: Game;
+  ui: UiState;
+  v: MatchView;
+  myTurn: boolean;
+  refresh: () => void;
+  act: (action: Action) => void;
+  newMatch: () => void;
+}
+
+type Seat = MatchView['me'] | MatchView['opponent'];
+type Respond = NonNullable<MatchView['respond']>;
+
+export function render(root: HTMLElement, game: Game, ui: UiState, refresh: () => void): void {
+  const v = game.view;
+  const ctx: Ctx = {
+    game,
+    ui,
+    v,
+    myTurn: v.phase === 'playing' && v.active === YOU,
+    refresh,
+    act: (action) => {
+      const result = game.act(action);
+      if (result.ok) Object.assign(ui, freshUi());
+      refresh();
+    },
+    newMatch: () => {
+      game.newMatch();
+      Object.assign(ui, freshUi());
+      refresh();
+    },
+  };
+
+  root.replaceChildren(
+    h(
+      'header',
+      { class: 'top' },
+      h('h1', {}, 'Dice & Lies'),
+      h('p', { class: 'round' }, `Round ${v.round}, ${v.me.dice.length} dice each`),
+      h('button', { class: 'ghost', onclick: ctx.newMatch }, 'New match'),
+    ),
+    h(
+      'main',
+      { class: 'table' },
+      h('div', { class: 'felt' }, opponent(ctx), centre(ctx), mine(ctx)),
+      sidebar(game),
+    ),
+  );
+}
+
+// ------------------------------------------------------------------- dice
+
+const PIP_CELLS: number[][] = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+
+function die(value: number | null, cls = ''): HTMLElement {
+  if (value === null) return h('span', { class: `die unknown ${cls}`, label: 'Unknown die' }, '?');
+  const cells = Array.from({ length: 9 }, (_, i) => h('i', { class: PIP_CELLS[value].includes(i) ? 'pip' : '' }));
+  return h('span', { class: `die ${cls}`, label: `Die showing ${value}` }, ...cells);
+}
+
+function seatNotes(seat: Seat, i: number, mineSeat: boolean, blind: boolean): string[] {
+  const notes: string[] = [];
+  if (i === seat.visibleDie) notes.push(mineSeat ? 'opponent sees this' : 'you see this');
+  if (blind) notes.push('hidden by Distortion');
+  if (seat.lockedAll[i]) notes.push('locked');
+  else if (seat.lockedOwner[i]) notes.push(mineSeat ? 'your cards cannot change it' : 'locked for them');
+  return notes;
+}
+
+function slot(value: number | null, i: number, seat: Seat, mineSeat: boolean): HTMLElement {
+  const notes = seatNotes(seat, i, mineSeat, mineSeat && value === null);
+  return h(
+    'div',
+    { class: 'slot' },
+    die(value, i === seat.visibleDie ? 'seen' : ''),
+    h('small', {}, `Die ${i + 1}`),
+    h('small', {}, notes.join(', ') || '\u00a0'),
+  );
+}
+
+function ladder(losses: number): HTMLElement {
+  return h(
+    'ol',
+    { class: 'ladder', label: 'Fate Roulette odds by number of losses' },
+    ...[1, 2, 3, 4, 5, 6].map((n) =>
+      h(
+        'li',
+        {
+          class: n <= losses ? 'hit' : n === losses + 1 ? 'next' : '',
+          title: `Loss ${n}: ${odds(lossesToChance(n))} chance of elimination`,
+        },
+        n === 6 ? 'out' : `1/${7 - n}`,
+      ),
+    ),
+  );
+}
+
+function seatHead(name: string, losses: number, jammed: boolean): HTMLElement {
+  return h(
+    'div',
+    { class: 'seat-head' },
+    h('h2', {}, name),
+    h('p', { class: 'lossline' }, `${losses} ${losses === 1 ? 'loss' : 'losses'}`),
+    jammed ? h('span', { class: 'badge' }, 'Jammed') : null,
+    ladder(losses),
+  );
+}
+
+// ------------------------------------------------------------------ seats
+
+function opponent(ctx: Ctx): HTMLElement {
+  const o = ctx.v.opponent;
+  const backs = Array.from({ length: o.handSize }, () => h('span', { class: 'back' }));
+  const slots = Array.from({ length: MAX_FACE_DOWN }, (_, i) =>
+    h('span', { class: i < o.faceDownCount ? 'fd filled' : 'fd' }, i < o.faceDownCount ? 'Face down' : 'Empty'),
+  );
+  return h(
+    'section',
+    { class: 'seat' },
+    seatHead('Opponent', o.losses, o.jammed),
+    h('div', { class: 'dice' }, ...o.dice.map((d, i) => slot(d, i, o, false))),
+    h(
+      'div',
+      { class: 'tray' },
+      h('div', { class: 'backs', label: `${o.handSize} cards in hand` }, ...backs, h('small', {}, `${o.handSize} cards`)),
+      h('div', { class: 'fds' }, ...slots),
+    ),
+  );
+}
+
+function cardEl(card: Card, selected: boolean, onclick: () => void, note?: string): HTMLElement {
+  const def = CARD_DEFS[card.name];
+  return h(
+    'button',
+    { class: `card ${def.category}${selected ? ' sel' : ''}`, onclick },
+    h('b', {}, card.name),
+    h('span', { class: 'cat' }, CATEGORY_LABELS[def.category]),
+    h('span', { class: 'txt' }, def.text),
+    note ? h('em', {}, note) : null,
+  );
+}
+
+function mine(ctx: Ctx): HTMLElement {
+  const { ui, v } = ctx;
+  const m = v.me;
+  const choose = (cardId: number, down: boolean) => {
+    ui.selected = ui.selected?.cardId === cardId ? null : { cardId, down };
+    ui.params = {};
+    ui.link = null;
+    ctx.refresh();
+  };
+  return h(
+    'section',
+    { class: 'seat mine' },
+    seatHead('You', m.losses, m.jammed),
+    h('div', { class: 'dice' }, ...m.dice.map((d, i) => slot(d, i, m, true))),
+    m.faceDown.length > 0
+      ? h(
+          'div',
+          { class: 'row' },
+          h('h3', {}, 'Face down'),
+          ...m.faceDown.map((f) =>
+            cardEl(
+              f.card,
+              ui.selected?.cardId === f.card.id,
+              () => choose(f.card.id, true),
+              f.linkedDie !== null ? `Guards die ${f.linkedDie + 1}` : undefined,
+            ),
+          ),
+        )
+      : null,
+    h(
+      'div',
+      { class: 'row' },
+      h('h3', {}, 'Your hand'),
+      ...(m.hand.length > 0
+        ? m.hand.map((c) => cardEl(c, ui.selected?.cardId === c.id, () => choose(c.id, false)))
+        : [h('p', { class: 'muted' }, 'No cards left.')]),
+    ),
+    cardPanel(ctx),
+  );
+}
+
+// ------------------------------------------------------------ card panel
+
+interface Opt {
+  value: string | number;
+  content: Child;
+  disabled?: boolean;
+}
+
+function picker(
+  label: string,
+  opts: Opt[],
+  current: string | number | undefined,
+  onPick: (value: string | number) => void,
+): HTMLElement {
+  return h(
+    'div',
+    { class: 'picker' },
+    h('span', { class: 'plabel' }, label),
+    ...opts.map((o) =>
+      h('button', { class: `opt${o.value === current ? ' on' : ''}`, disabled: o.disabled, onclick: () => onPick(o.value) }, o.content),
+    ),
+  );
+}
+
+const dieOpts = (values: Array<number | null>, off: (i: number) => boolean): Opt[] =>
+  values.map((d, i) => ({
+    value: i,
+    disabled: off(i),
+    content: h('span', { class: 'optdie' }, die(d, 'mini'), `Die ${i + 1}`),
+  }));
+
+const NUMBERS: Opt[] = [1, 2, 3, 4, 5, 6].map((n) => ({ value: n, content: String(n) }));
+
+function cardPanel(ctx: Ctx): HTMLElement | null {
+  const { ui, v } = ctx;
+  const sel = ui.selected;
+  if (!sel) return null;
+  const card = sel.down
+    ? v.me.faceDown.find((f) => f.card.id === sel.cardId)?.card
+    : v.me.hand.find((c) => c.id === sel.cardId);
+  if (!card) {
+    ui.selected = null;
+    return null;
+  }
+  const def = CARD_DEFS[card.name];
+  const params = ui.params;
+  const set = (patch: Partial<CardParams>) => {
+    ui.params = { ...ui.params, ...patch };
+    ctx.refresh();
+  };
+  const parts: Child[] = [h('h3', {}, card.name), h('p', {}, def.text)];
+
+  for (const kind of inputsFor(card.name)) {
+    switch (kind) {
+      case 'die':
+        parts.push(
+          picker('Your die', dieOpts(v.me.dice, (i) => v.me.lockedAll[i] || v.me.lockedOwner[i]), params.die, (x) =>
+            set({ die: x as number }),
+          ),
+        );
+        break;
+      case 'target':
+      case 'hiddenTarget':
+        parts.push(
+          picker(
+            'Their die',
+            dieOpts(
+              v.opponent.dice,
+              (i) =>
+                (card.name !== 'Read' && v.opponent.lockedAll[i]) ||
+                (kind === 'hiddenTarget' && i === v.opponent.visibleDie),
+            ),
+            params.target,
+            (x) => set({ target: x as number }),
+          ),
+        );
+        break;
+      case 'value':
+        parts.push(picker('Set it to', NUMBERS, params.value, (x) => set({ value: x as number })));
+        break;
+      case 'guess':
+        parts.push(picker('Your guess', NUMBERS, params.guess, (x) => set({ guess: x as number })));
+        break;
+      case 'category':
+        parts.push(
+          picker(
+            'Their next revealed card will be',
+            Object.entries(CATEGORY_LABELS).map(([value, text]) => ({ value, content: text })),
+            params.category,
+            (x) => set({ category: x as CardCategory }),
+          ),
+        );
+        break;
+      case 'call':
+        parts.push(
+          picker(
+            'Their final total will be',
+            [
+              { value: 'above', content: 'Above the target' },
+              { value: 'below', content: 'Below the target' },
+            ],
+            params.call,
+            (x) => set({ call: x as 'above' | 'below' }),
+          ),
+        );
+        break;
+    }
+  }
+
+  if (!sel.down && def.needsLink) {
+    parts.push(
+      picker('Link it to one of your dice', dieOpts(v.me.dice, () => false), ui.link ?? undefined, (x) => {
+        ui.link = x as number;
+        ctx.refresh();
+      }),
+    );
+  }
+
+  const buttons: Child[] = [];
+  if (sel.down) {
+    if (def.category === 'defense') {
+      parts.push(h('p', { class: 'muted' }, 'A face-down defense flips when an attack hits what it guards. You choose then.'));
+    } else {
+      buttons.push(
+        h('button', { class: 'primary', disabled: !ctx.myTurn, onclick: () => ctx.act({ type: 'flip', player: YOU, cardId: card.id, params }) }, 'Flip card'),
+      );
+    }
+  } else {
+    if (def.category !== 'defense') {
+      buttons.push(
+        h('button', { class: 'primary', disabled: !ctx.myTurn, onclick: () => ctx.act({ type: 'play', player: YOU, cardId: card.id, params }) }, 'Play card'),
+      );
+    }
+    buttons.push(
+      h(
+        'button',
+        {
+          disabled: !ctx.myTurn || v.me.faceDown.length >= MAX_FACE_DOWN,
+          onclick: () => ctx.act({ type: 'setFaceDown', player: YOU, cardId: card.id, linkedDie: ui.link ?? undefined }),
+        },
+        'Set face down',
+      ),
+    );
+  }
+  buttons.push(
+    h('button', { class: 'ghost', onclick: () => { ui.selected = null; ctx.refresh(); } }, 'Close'),
+  );
+  parts.push(h('div', { class: 'btns' }, ...buttons));
+  if (!ctx.myTurn) parts.push(h('p', { class: 'muted' }, 'You can use cards on your turn.'));
+  return h('div', { class: 'panel' }, ...parts);
+}
+
+// ----------------------------------------------------------------- centre
+
+function timer(): HTMLElement {
+  return h('div', { class: 'timer', id: 'timer' }, h('i'));
+}
+
+function responseBody(ctx: Ctx, r: Respond): Child[] {
+  const hits = [...new Set(r.targets.filter((t) => t.player === YOU).map((t) => t.die + 1))].sort((a, b) => a - b);
+  const aimed = hits.length > 0 ? `, aimed at your die ${hits.join(' and ')}` : '';
+  const buttons: Child[] = [];
+  for (const o of r.options) {
+    if (o.name === 'Redirect') {
+      ctx.v.me.dice.forEach((_, i) => {
+        if (i === o.linkedDie) return;
+        buttons.push(
+          h('button', { class: 'primary', onclick: () => ctx.act({ type: 'respond', player: YOU, use: o.cardId, redirectTo: i }) }, `Flip Redirect to die ${i + 1}`),
+        );
+      });
+    } else {
+      buttons.push(
+        h('button', { class: 'primary', onclick: () => ctx.act({ type: 'respond', player: YOU, use: o.cardId }) }, `Flip ${o.name}`),
+      );
+    }
+  }
+  buttons.push(h('button', { onclick: () => ctx.act({ type: 'respond', player: YOU }) }, 'Let it through'));
+  return [
+    h('p', {}, `Opponent played ${r.attackingCard.name}${aimed}. Answer with a face-down card?`),
+    timer(),
+    h('div', { class: 'btns' }, ...buttons),
+  ];
+}
+
+function status(ctx: Ctx): HTMLElement {
+  const { v, game } = ctx;
+  const body: Child[] = [];
+  let alert = false;
+
+  switch (v.phase) {
+    case 'playing':
+      if (ctx.myTurn) {
+        body.push(
+          h('p', {}, 'Your turn. Play a card, set one face down, or pass.'),
+          timer(),
+          h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: () => ctx.act({ type: 'pass', player: YOU }) }, 'Pass')),
+        );
+      } else {
+        body.push(h('p', {}, 'Opponent is thinking…'));
+      }
+      break;
+    case 'response':
+      if (v.respond) {
+        alert = true;
+        body.push(...responseBody(ctx, v.respond));
+      } else {
+        body.push(h('p', {}, 'Opponent may answer with a face-down card…'));
+      }
+      break;
+    case 'roulette':
+      if (v.roulette) {
+        const who = v.roulette.player === YOU ? 'You face' : 'Opponent faces';
+        body.push(
+          h('p', {}, `${who} Fate Roulette: ${odds(v.roulette.chance)} chance of elimination.`),
+          h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: () => ctx.act({ type: 'spinRoulette' }) }, 'Spin the wheel')),
+        );
+      }
+      break;
+    case 'betweenRounds':
+      body.push(
+        h('p', {}, game.notice || (v.lastResult?.winner === null ? 'Tie. Nobody faces Fate Roulette.' : 'Round complete.')),
+        h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: () => ctx.act({ type: 'nextRound' }) }, `Start round ${v.round + 1}`)),
+      );
+      break;
+    case 'matchOver':
+      body.push(
+        h('p', { class: 'big' }, v.winner === YOU ? 'You win the match.' : 'Opponent wins the match.'),
+        game.notice ? h('p', {}, game.notice) : null,
+        h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: ctx.newMatch }, 'New match')),
+      );
+      break;
+  }
+
+  if (game.error) body.push(h('p', { class: 'error' }, game.error));
+  return h('div', { class: alert ? 'status alert' : 'status' }, ...body);
+}
+
+function resultPanel(ctx: Ctx): HTMLElement | null {
+  const r = ctx.v.lastResult;
+  if (!r || !['roulette', 'betweenRounds', 'matchOver'].includes(ctx.v.phase)) return null;
+  const row = (name: string, p: PlayerId) =>
+    h(
+      'tr',
+      {},
+      h('th', {}, name),
+      h('td', {}, r.dice[p].join(' + ')),
+      h('td', {}, r.scoredTotals[p]),
+      h('td', {}, r.distances[p]),
+      h('td', {}, r.rewards[p] > 0 ? `-${r.rewards[p]}` : '0'),
+      h('td', { class: 'final' }, r.finalDistances[p]),
+    );
+  const names = (cards: Card[]) => (cards.length > 0 ? cards.map((c) => c.name).join(', ') : 'none');
+  return h(
+    'div',
+    { class: 'status result' },
+    h(
+      'table',
+      {},
+      h('thead', {}, h('tr', {}, ...['', 'Dice', 'Total', 'Away', 'Bonus', 'Final'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, row('You', 0), row('Opponent', 1)),
+    ),
+    r.totals[0] !== r.scoredTotals[0] ? h('p', { class: 'muted' }, 'Fate Swap exchanged the totals.') : null,
+    h('p', { class: 'muted' }, `Still face down: you had ${names(r.revealedFaceDown[0])}; opponent had ${names(r.revealedFaceDown[1])}.`),
+  );
+}
+
+function centre(ctx: Ctx): HTMLElement {
+  return h(
+    'section',
+    { class: 'centre' },
+    h('div', { class: 'plate' }, h('span', {}, 'Closest wins'), h('strong', {}, ctx.v.target)),
+    status(ctx),
+    resultPanel(ctx),
+  );
+}
+
+function sidebar(game: Game): HTMLElement {
+  return h(
+    'aside',
+    { class: 'log' },
+    h('h2', {}, 'What happened'),
+    h('ol', {}, ...[...game.log].reverse().map((line) => h('li', {}, line))),
+    h(
+      'details',
+      { class: 'rules' },
+      h('summary', {}, 'How to play'),
+      h('p', {}, 'Each round, get your dice total as close to the target as you can. The closer player wins. The other player faces Fate Roulette, and the odds of elimination climb with every loss.'),
+      h('p', {}, 'On your turn, play a card, set one face down (up to 2), flip one, or pass. The round ends when both players pass in a row. Defenses go face down and guard one of your dice. You see all your dice and one of theirs.'),
+    ),
+  );
+}

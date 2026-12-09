@@ -6,13 +6,13 @@ Each round, both players roll dice and try to land closest to a random target nu
 
 ## Status
 
-The game rules engine is done and tested. There is no interface yet.
+The rules engine is done and tested, and you can now play a full match against a simple bot in your browser (2D, no art yet).
 
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Rules engine in plain TypeScript, with tests | Done |
-| 2 | Playable 2D version against a simple bot | Next |
-| 3 | 3D table and art direction | Planned |
+| 2 | Playable 2D version against a simple bot | Done |
+| 3 | 3D table and art direction | Next |
 | 4 | Online 1v1 | Planned |
 
 ## Run it
@@ -21,10 +21,13 @@ Needs Node 22.12 or newer.
 
 ```bash
 npm ci            # installs exactly what package-lock.json says (no install scripts run)
-npm test          # run the engine tests
+npm run play      # builds the game and serves it at http://localhost:5173
+npm test          # run the engine and bot tests
 npm run typecheck
 npm run check:safe
 ```
+
+`npm run play` only serves the game on your own computer (127.0.0.1), and the page's Content Security Policy blocks every outside connection. Press Ctrl+C to stop it.
 
 See `SECURITY.md` for the safety, cost and legal rules.
 
@@ -38,9 +41,23 @@ src/engine/
   rng.ts        seeded random numbers (reproducible matches and tests)
   match.ts      the Match class: all game rules
   match.test.ts tests, including 300 random full matches
+src/bot/
+  bot.ts        the computer opponent; it only sees a MatchView, like a human
+  bot.test.ts   plays 60 bot-vs-bot matches and fails on any illegal move
+src/ui/
+  main.ts       starts the game in the page
+  game.ts       runs one match: you vs the bot, bot delays, turn and response timers
+  view.ts       draws the table, cards, dice and panels
+  text.ts       turns engine events into plain sentences for the log
+  cardInputs.ts which choices each card needs (die, target, value, ...)
+  dom.ts        tiny element builder
+web/            index.html and styles.css, copied into dist/ by the build
+scripts/
+  build.mjs     compiles src/ to dist/ with TypeScript (no extra packages)
+  serve.mjs     local-only static server for dist/
+  safety-check.mjs   dependency safety check
 SECURITY.md     safety, cost and legal rules
 ASSETS.md       log of every art/sound/font asset and its license
-scripts/safety-check.mjs   dependency safety check
 ```
 
 ## How the engine is used
@@ -61,7 +78,7 @@ const view = match.viewFor(0);
 - `dispatch(action)` returns `{ ok: true, events }` or `{ ok: false, error }`.
 - Events never contain hidden dice values, so both players can receive them.
 - When someone must answer an attack, `waitingOnResponse` is true for **both** players, so the UI can show the same pause whether or not a real defense exists.
-- Turn timers (`TURN_TIME_MS`, 30 s) are left to the UI or server: dispatch a `pass` when time runs out.
+- Turn timers (`TURN_TIME_MS`, 30 s) are left to the UI or server: `src/ui/game.ts` dispatches a `pass` for you when time runs out, and holds a defense for you after `RESPONSE_PAUSE_MS`.
 
 ## Rules in brief
 

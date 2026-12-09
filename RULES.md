@@ -1,0 +1,89 @@
+# Dice & Lies: Gameplay Rules
+
+This file is the single source of truth for the rules as the engine implements them. It replaces the old design doc that was titled "LUCKBOUND Gameplay Rules v1". The game is called **Dice & Lies**; the name LUCKBOUND is retired.
+
+## Goal
+
+Two players. Each round both roll dice and try to land closest to a random target number. The round's loser spins **Fate Roulette**. The last player standing wins.
+
+## Round setup
+
+| Rounds | Dice each | Target | Cards dealt | Actions per turn | Turn cap per player |
+| --- | --- | --- | --- | --- | --- |
+| 1-2 | 3 | 7-14 | 4 | 1 | 5 |
+| 3-4 | 4 | 10-18 | 6 | 2 | 6 |
+| 5+ | 5 | 13-22 | 8 | 3 | 7 |
+
+- You see all of your dice and **one** of your opponent's (a random one, chosen at round start).
+- The first player alternates every round (random in round 1).
+- The round loser of the previous round draws **1 extra card** (comeback bonus, one time only).
+
+## Turns
+
+On your turn you have a number of **actions** (see the table). An action is one of:
+
+- **Play** a card face up.
+- **Set a card face down** (max 2 face-down cards; die-specific defenses must be linked to one of your dice).
+- **Flip** a face-down card (non-defenses only on your turn; defenses flip in response to an attack).
+
+You may also **pass** at any time to end your turn early.
+
+### Free reroll
+
+Once per round, on your own turn, you may reroll any of your unlocked dice and keep the others. It costs **no action** and does not end your turn.
+
+- Rerolling the die your opponent can see is public: they see the new value.
+- Rerolling only hidden dice is invisible: no event, no sign, nothing changes in what the opponent sees.
+- Locked dice (Lockdown, Desperation) cannot be rerolled. A die hidden by Distortion stays hidden after a reroll.
+
+### How rounds end
+
+- **Two real passes in a row.** A pass only counts if you spent no action that turn, so playing a card and then passing never ends the round by itself. Playing a card, setting one face down, or rerolling the visible die resets the count.
+- **Turn cap.** Once both players have finished the turn cap for the round, the round ends automatically (5 / 6 / 7 turns each). This stops stalling.
+
+### Clock
+
+Every turn has **90 seconds** (all of its actions together) and the clock refreshes at the start of every turn. If time runs out the turn passes to the other player. If it runs out while the defender is still deciding on an attack, the attack goes through and the turn passes.
+
+## Responses
+
+When you play or flip a card and your opponent has **any** face-down card, play pauses so they can answer. The pause happens even if none of their face-down cards can answer, so the pause never tells you anything. Their defenses:
+
+- **Dice Shield:** linked die: block one opposing card from changing it.
+- **Lockdown:** linked die: block the card, then nobody can change that die this round.
+- **Redirect:** linked die: move an effect aimed at it to another of your dice.
+- **Nullify:** cancel one card your opponent plays or flips.
+
+A defender sees only their own dice as targets of an attack, never which of the attacker's dice are involved.
+
+## Cards (20 kinds)
+
+| Category | Card | Effect |
+| --- | --- | --- |
+| Manipulation | Loaded Dice (rare) | Set one of your dice to any number. |
+| Manipulation | Rewind | Reroll one of your dice. |
+| Manipulation | Swap | Exchange one of your dice with one of your opponent's. |
+| Defense | Dice Shield, Lockdown, Redirect | See Responses. Linked to one of your dice. |
+| Defense | Nullify (rare) | See Responses. |
+| Prediction | Read | Guess a hidden opposing die. If correct, reduce your distance by 2. |
+| Prediction | Double Agent | Name the category of your opponent's next revealed card. If correct, draw 1 card. |
+| Prediction | Fortune | Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1. |
+| Sabotage | Curse | Choose an opposing die. It is rerolled. |
+| Sabotage | Distortion | Reroll a hidden opposing die. Its owner cannot see the result until the reveal. |
+| Sabotage | Corruption | Reroll 2 random opposing dice. |
+| Sabotage | Jam | Your opponent cannot play or flip Manipulation cards on their next turn. |
+| Tempo | Overtime (rare) | Gain 1 extra action this turn (the card itself costs no action in the end). |
+| Tempo | Stall | Your opponent has 1 fewer action on their next turn (minimum 1). Only playable when turns have 2+ actions. |
+| High risk | All In | This round's loser counts 2 losses instead of 1. Does not stack. |
+| High risk | Fate Swap (rare) | Exchange the two dice totals at scoring. |
+| High risk | Desperation | Reroll all your hidden dice. Your cards cannot change them afterward. |
+| High risk | Chaos (rare) | Reroll 1 random die from each player. |
+
+Any card can be set face down as a bluff and flipped later (defenses only flip in response).
+
+## Scoring and Fate Roulette
+
+- Your distance is |dice total - target|, reduced by Read and Fortune rewards (never below 0).
+- Lowest distance wins the round. A **tie has no loser**: no roulette, straight to the next round.
+- The loser's count of losses goes up by 1 (2 with All In) and they spin: elimination chance **1/6, 1/5, 1/4, 1/3, 1/2, then certain**.
+- The loser then draws 1 extra card next round.
