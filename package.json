@@ -1,0 +1,16 @@
+{
+  "name": "dice-and-lies",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dice & Lies: a 1v1 dice strategy game of luck, hidden cards, bluffing and Fate Roulette.",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}

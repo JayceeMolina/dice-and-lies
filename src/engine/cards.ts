@@ -1,0 +1,59 @@
+import type { CardCategory, CardName } from './types';
+import type { Rng } from './rng';
+
+export interface CardDef {
+  name: CardName;
+  category: CardCategory;
+  /** Draw weight. Rare cards use 0.5, everything else 1. */
+  weight: number;
+  /** Die-specific defenses must be linked to one of your dice when set. */
+  needsLink: boolean;
+  text: string;
+}
+
+const def = (
+  name: CardName,
+  category: CardCategory,
+  text: string,
+  opts: { weight?: number; needsLink?: boolean } = {},
+): CardDef => ({
+  name,
+  category,
+  text,
+  weight: opts.weight ?? 1,
+  needsLink: opts.needsLink ?? false,
+});
+
+export const CARD_DEFS: Record<CardName, CardDef> = {
+  'Loaded Dice': def('Loaded Dice', 'manipulation', 'Set one of your dice to any number.', { weight: 0.5 }),
+  Rewind: def('Rewind', 'manipulation', 'Reroll one of your dice.'),
+  Swap: def('Swap', 'manipulation', "Exchange one of your dice with one of your opponent's."),
+  'Dice Shield': def('Dice Shield', 'defense', 'Linked die: block one opposing card from changing it.', { needsLink: true }),
+  Lockdown: def('Lockdown', 'defense', 'Linked die: block the card, then nobody can change that die this round.', { needsLink: true }),
+  Redirect: def('Redirect', 'defense', 'Linked die: move an effect aimed at it to another of your dice.', { needsLink: true }),
+  Counterspell: def('Counterspell', 'defense', "Cancel one card your opponent plays or flips.", { weight: 0.5 }),
+  Read: def('Read', 'prediction', 'Guess a hidden opposing die. If correct, reduce your distance by 2.'),
+  'Double Agent': def('Double Agent', 'prediction', "Name the category of your opponent's next revealed card. If correct, draw 1 card."),
+  Fortune: def('Fortune', 'prediction', "Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1."),
+  Curse: def('Curse', 'sabotage', 'Choose an opposing die. It is rerolled.'),
+  Distortion: def('Distortion', 'sabotage', 'Reroll a hidden opposing die. Its owner cannot see the result until the reveal.'),
+  Corruption: def('Corruption', 'sabotage', 'Reroll 2 random opposing dice.'),
+  Jam: def('Jam', 'sabotage', 'Your opponent cannot play or flip Manipulation cards on their next turn.'),
+  'All In': def('All In', 'highrisk', "This round's loser counts 2 losses instead of 1. It does not stack."),
+  'Fate Swap': def('Fate Swap', 'highrisk', 'Exchange the two dice totals at scoring.', { weight: 0.5 }),
+  Desperation: def('Desperation', 'highrisk', 'Reroll all your hidden dice. Your cards cannot change them afterward.'),
+  Chaos: def('Chaos', 'highrisk', 'Reroll 1 random die from each player.', { weight: 0.5 }),
+};
+
+export const CARD_NAMES = Object.keys(CARD_DEFS) as CardName[];
+
+/** Weighted random card name. Duplicates are allowed. */
+export function drawCardName(rng: Rng): CardName {
+  const total = CARD_NAMES.reduce((sum, n) => sum + CARD_DEFS[n].weight, 0);
+  let roll = rng.next() * total;
+  for (const name of CARD_NAMES) {
+    roll -= CARD_DEFS[name].weight;
+    if (roll < 0) return name;
+  }
+  return CARD_NAMES[CARD_NAMES.length - 1];
+}

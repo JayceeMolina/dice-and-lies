@@ -1,0 +1,23 @@
+export const TURN_TIME_MS = 30_000;
+export const RESPONSE_PAUSE_MS = 5_000;
+export const MAX_FACE_DOWN = 2;
+export const DIE_SIDES = 6;
+
+export interface RoundConfig {
+  dice: number;
+  targetMin: number;
+  targetMax: number;
+  cards: number;
+}
+
+export function roundConfig(round: number): RoundConfig {
+  if (round <= 2) return { dice: 3, targetMin: 7, targetMax: 14, cards: 4 };
+  if (round <= 4) return { dice: 4, targetMin: 10, targetMax: 18, cards: 5 };
+  return { dice: 5, targetMin: 13, targetMax: 22, cards: 6 };
+}
+
+/** Elimination chance after the given number of losses: 1/6, 1/5, 1/4, 1/3, 1/2, then certain. */
+export function lossesToChance(losses: number): number {
+  if (losses >= 6) return 1;
+  return 1 / (7 - Math.max(1, losses));
+}

@@ -1,0 +1,216 @@
+export type PlayerId = 0 | 1;
+
+export type CardCategory =
+  | 'manipulation'
+  | 'defense'
+  | 'prediction'
+  | 'sabotage'
+  | 'highrisk';
+
+export type CardName =
+  | 'Loaded Dice'
+  | 'Rewind'
+  | 'Swap'
+  | 'Dice Shield'
+  | 'Lockdown'
+  | 'Redirect'
+  | 'Counterspell'
+  | 'Read'
+  | 'Double Agent'
+  | 'Fortune'
+  | 'Curse'
+  | 'Distortion'
+  | 'Corruption'
+  | 'Jam'
+  | 'All In'
+  | 'Fate Swap'
+  | 'Desperation'
+  | 'Chaos';
+
+export interface Card {
+  id: number;
+  name: CardName;
+}
+
+export interface FaceDownCard {
+  card: Card;
+  /** Secret die link for die-specific defenses. Null for every other card. */
+  linkedDie: number | null;
+}
+
+export interface DieRef {
+  player: PlayerId;
+  die: number;
+}
+
+/** Extra choices a player makes when using a card. */
+export interface CardParams {
+  /** Your own die index. */
+  die?: number;
+  /** Opponent die index. */
+  target?: number;
+  /** Loaded Dice: the value to set (1-6). */
+  value?: number;
+  /** Read: the value you guess (1-6). */
+  guess?: number;
+  /** Double Agent: the category you predict. */
+  category?: CardCategory;
+  /** Fortune: where you think the opponent's final total lands. */
+  call?: 'above' | 'below';
+}
+
+export interface PlayerState {
+  dice: number[];
+  /** Index of the one die the opponent can see. */
+  visibleDie: number;
+  hand: Card[];
+  faceDown: FaceDownCard[];
+  losses: number;
+  /** Lockdown was flipped: nobody can change this die this round. */
+  lockedAll: boolean[];
+  /** Desperation: the owner's cards cannot change this die. */
+  lockedOwner: boolean[];
+  /** Distortion: the owner cannot see this die's value until the reveal. */
+  blind: boolean[];
+  readBonus: number;
+  fortunes: Array<'above' | 'below'>;
+  jammed: boolean;
+}
+
+export interface Plan {
+  rerolls: DieRef[];
+  sets: Array<{ ref: DieRef; value: number }>;
+  swap: { a: DieRef; b: DieRef } | null;
+}
+
+export interface ResolvedCard {
+  card: Card;
+  actor: PlayerId;
+  params: CardParams;
+  plan: Plan;
+}
+
+export interface PendingResponse {
+  resolved: ResolvedCard;
+  /** Card ids of the defender's face-down cards that can respond. */
+  options: number[];
+}
+
+export interface Prediction {
+  owner: PlayerId;
+  category: CardCategory;
+}
+
+export interface RoundResult {
+  dice: [number[], number[]];
+  totals: [number, number];
+  /** Totals after Fate Swap is applied. */
+  scoredTotals: [number, number];
+  distances: [number, number];
+  rewards: [number, number];
+  finalDistances: [number, number];
+  winner: PlayerId | null;
+  loser: PlayerId | null;
+  revealedFaceDown: [Card[], Card[]];
+}
+
+export type Phase =
+  | 'playing'
+  | 'response'
+  | 'roulette'
+  | 'betweenRounds'
+  | 'matchOver';
+
+export interface MatchState {
+  round: number;
+  phase: Phase;
+  target: number;
+  firstPlayer: PlayerId;
+  active: PlayerId;
+  passes: number;
+  players: [PlayerState, PlayerState];
+  allIn: boolean;
+  fateSwaps: number;
+  predictions: Prediction[];
+  pending: PendingResponse | null;
+  lastResult: RoundResult | null;
+  roulette: { player: PlayerId; chance: number; lossesAfter: number } | null;
+  winner: PlayerId | null;
+  nextCardId: number;
+}
+
+export type Action =
+  | { type: 'play'; player: PlayerId; cardId: number; params?: CardParams }
+  | { type: 'setFaceDown'; player: PlayerId; cardId: number; linkedDie?: number }
+  | { type: 'flip'; player: PlayerId; cardId: number; params?: CardParams }
+  | { type: 'pass'; player: PlayerId }
+  | { type: 'respond'; player: PlayerId; use?: number; redirectTo?: number }
+  | { type: 'spinRoulette' }
+  | { type: 'nextRound' };
+
+/**
+ * Events are safe to show both players: they never contain hidden dice values.
+ * Clients read new values from their own view.
+ */
+export type GameEvent =
+  | { type: 'roundStarted'; round: number; target: number; first: PlayerId }
+  | { type: 'cardPlayed'; player: PlayerId; card: Card; flipped: boolean }
+  | { type: 'cardSetFaceDown'; player: PlayerId }
+  | { type: 'passed'; player: PlayerId }
+  | { type: 'responseRequired'; defender: PlayerId }
+  | { type: 'defenseUsed'; player: PlayerId; card: Card; linkedDie: number | null }
+  | { type: 'defenseHeld'; player: PlayerId }
+  | { type: 'cardCancelled'; card: Card }
+  | { type: 'diceChanged'; refs: DieRef[] }
+  | { type: 'effectBlocked'; refs: DieRef[] }
+  | { type: 'readResult'; player: PlayerId; correct: boolean }
+  | { type: 'predictionHit'; player: PlayerId }
+  | { type: 'predictionMissed'; player: PlayerId }
+  | { type: 'cardsDrawn'; player: PlayerId; count: number }
+  | { type: 'roundEnded'; result: RoundResult }
+  | { type: 'rouletteSpun'; player: PlayerId; chance: number; eliminated: boolean }
+  | { type: 'matchOver'; winner: PlayerId };
+
+export type Result = { ok: true; events: GameEvent[] } | { ok: false; error: string };
+
+export interface MatchView {
+  you: PlayerId;
+  round: number;
+  phase: Phase;
+  target: number;
+  active: PlayerId;
+  firstPlayer: PlayerId;
+  me: {
+    /** Null when a Distortion hides the value from you. */
+    dice: Array<number | null>;
+    visibleDie: number;
+    hand: Card[];
+    faceDown: FaceDownCard[];
+    losses: number;
+    lockedAll: boolean[];
+    lockedOwner: boolean[];
+    jammed: boolean;
+  };
+  opponent: {
+    /** Only the visible die is known. */
+    dice: Array<number | null>;
+    visibleDie: number;
+    handSize: number;
+    faceDownCount: number;
+    losses: number;
+    lockedAll: boolean[];
+    lockedOwner: boolean[];
+    jammed: boolean;
+  };
+  /** True while someone has to answer an attack. Both players see the same pause. */
+  waitingOnResponse: boolean;
+  /** Only filled in for the defender. */
+  respond: {
+    attackingCard: Card;
+    targets: DieRef[];
+    options: Array<{ cardId: number; name: CardName; linkedDie: number | null }>;
+  } | null;
+  roulette: { player: PlayerId; chance: number; lossesAfter: number } | null;
+  lastResult: RoundResult | null;
+  winner: PlayerId | null;
+}
