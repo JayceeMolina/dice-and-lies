@@ -14,6 +14,12 @@ const CATEGORY_GUESSES: CardCategory[] = [
 const indices = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0);
 
+interface Option {
+  card: Card;
+  /** True when the card is already face down, so using it is a flip. */
+  down: boolean;
+}
+
 export interface BotOptions {
   /** Chance (0 to 1) of setting a random card face down as a bluff when it has nothing better to do. */
   bluff?: number;
@@ -56,13 +62,18 @@ export class Bot {
     const oppTotal = sum(opp.dice.map((d) => d ?? AVG));
     const oppDist = Math.abs(oppTotal - v.target);
 
-    // Face-down cards are only defenses or decoys, so the bot plays from its hand only.
-    const options: Card[] = [...me.hand];
-    const find = (name: CardName): Card | undefined => options.find((c) => c.name === name);
-    const act = (card: Card, params: CardParams = {}): Action => ({
-      type: 'play',
+    // Cards it can play now: its hand, plus any non-defense card it set face down earlier.
+    const options: Option[] = [
+      ...me.hand.map((card) => ({ card, down: false })),
+      ...me.faceDown
+        .filter((f) => CARD_DEFS[f.card.name].category !== 'defense')
+        .map((f) => ({ card: f.card, down: true })),
+    ];
+    const find = (name: CardName): Option | undefined => options.find((o) => o.card.name === name);
+    const act = (o: Option, params: CardParams = {}): Action => ({
+      type: o.down ? 'flip' : 'play',
       player: this.player,
-      cardId: card.id,
+      cardId: o.card.id,
       params,
     });
 

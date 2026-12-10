@@ -411,17 +411,49 @@ describe('face-down cards', () => {
     expect(m.viewFor(0).me.faceDown[0].linkedDie).toBe(2);
   });
 
-  it('keeps a non-defense card face down as a decoy that never does anything', () => {
+  it('plays a non-defense card from face down on a later turn, for one action', () => {
     const m = setup();
     const jam = give(m, 0, 'Jam');
     must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: jam }));
     must(m.dispatch({ type: 'pass', player: 1 }));
-    // It left the hand and there is no way to flip it back, so it cannot be used.
+    // It left the hand, so playing it from the hand no longer works. Flipping it does.
     expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: jam }))).toMatch(/not in your hand/i);
-    must(m.dispatch({ type: 'pass', player: 0 }));
-    expect(m.state.phase).not.toBe('playing');
-    expect(m.state.players[1].jammed).toBe(false);
-    expect(m.state.lastResult?.revealedFaceDown[0].map((c) => c.name)).toEqual(['Jam']);
+    must(m.dispatch({ type: 'flip', player: 0, cardId: jam }));
+    expect(m.state.players[1].jammed).toBe(true);
+    expect(m.state.players[0].faceDown).toHaveLength(0);
+    expect(m.state.active).toBe(1);
+    expect(mustFail(m.dispatch({ type: 'flip', player: 1, cardId: jam }))).toMatch(/not face down/i);
+  });
+
+  it('cannot flip a defense on your own turn', () => {
+    const m = setup();
+    const shield = give(m, 0, 'Dice Shield');
+    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: shield, linkedDie: 0 }));
+    must(m.dispatch({ type: 'pass', player: 1 }));
+    expect(mustFail(m.dispatch({ type: 'flip', player: 0, cardId: shield }))).toMatch(/answer an offensive card/i);
+    expect(m.state.players[0].faceDown).toHaveLength(1);
+  });
+
+  it('a flipped offensive card opens the answer window like any other attack', () => {
+    const m = setup();
+    setDice(m, 1, [3, 3, 3]);
+    const curse = give(m, 0, 'Curse');
+    const shield = give(m, 1, 'Dice Shield');
+    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: curse }));
+    must(m.dispatch({ type: 'setFaceDown', player: 1, cardId: shield, linkedDie: 1 }));
+    const events = must(m.dispatch({ type: 'flip', player: 0, cardId: curse, params: { target: 1 } }));
+    expect(hasEvent(events, 'responseRequired')).toBe(true);
+    must(m.dispatch({ type: 'respond', player: 1, use: shield }));
+    expect(m.state.players[1].dice).toEqual([3, 3, 3]);
+  });
+
+  it('a flipped card must still be a legal play', () => {
+    const m = setup();
+    const rewind = give(m, 0, 'Rewind');
+    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: rewind }));
+    must(m.dispatch({ type: 'pass', player: 1 }));
+    expect(mustFail(m.dispatch({ type: 'flip', player: 0, cardId: rewind, params: {} }))).toMatch(/choose one of your dice/i);
+    expect(m.state.players[0].faceDown).toHaveLength(1);
   });
 });
 
@@ -826,6 +858,9 @@ describe('random play', () => {
         if (roll < 0.3 || (me.hand.length === 0 && me.faceDown.length === 0)) return { type: 'pass', player: p };
         if (roll < 0.5 && me.hand.length) {
           return { type: 'setFaceDown', player: p, cardId: rng.pick(me.hand).id, linkedDie: rng.int(0, dieCount - 1) };
+        }
+        if (roll < 0.62 && me.faceDown.length) {
+          return { type: 'flip', player: p, cardId: rng.pick(me.faceDown).card.id, params };
         }
         if (me.hand.length) return { type: 'play', player: p, cardId: rng.pick(me.hand).id, params };
         return { type: 'pass', player: p };

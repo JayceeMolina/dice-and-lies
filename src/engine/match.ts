@@ -113,12 +113,14 @@ export class Match {
 
     switch (action.type) {
       case 'play':
+      case 'flip':
       case 'setFaceDown':
       case 'reroll':
       case 'pass': {
         if (s.phase !== 'playing') return fail('You cannot take a turn action right now.');
         if (action.player !== s.active) return fail('It is not your turn.');
         if (action.type === 'play') return this.doPlay(action.player, action.cardId, action.params ?? {});
+        if (action.type === 'flip') return this.doFlip(action.player, action.cardId, action.params ?? {});
         if (action.type === 'setFaceDown') return this.doSetFaceDown(action.player, action.cardId, action.linkedDie);
         if (action.type === 'reroll') return this.doReroll(action.player, action.dice);
         return this.doPass(action.player);
@@ -317,6 +319,21 @@ export class Match {
    * answer, so the pause itself tells the attacker nothing. Other cards resolve at once and
    * give the opponent nothing to react to.
    */
+  private doFlip(player: PlayerId, cardId: number, params: CardParams): Result {
+    const me = this.state.players[player];
+    const idx = me.faceDown.findIndex((f) => f.card.id === cardId);
+    if (idx < 0) return fail('That card is not face down.');
+    const card = me.faceDown[idx].card;
+    if (CARD_DEFS[card.name].category === 'defense') {
+      return fail('A defense can only be flipped to answer an offensive card.');
+    }
+
+    const built = this.build(player, card, params);
+    if (!built.ok) return fail(built.error);
+    me.faceDown.splice(idx, 1);
+    return this.commit(built.resolved);
+  }
+
   private commit(resolved: ResolvedCard): Result {
     const s = this.state;
     const { actor, card } = resolved;

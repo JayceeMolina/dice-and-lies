@@ -23,7 +23,8 @@ Two players. Each round both roll dice and try to land closest to a random targe
 On your turn you have a number of **actions** (see the table). An action is one of:
 
 - **Play** a card face up.
-- **Set a card face down** (no limit on how many; die-specific defenses must be linked to one of your dice). Face-down cards are defenses or decoys, and cannot be used as attacks later.
+- **Set a card face down** (no limit on how many; die-specific defenses must be linked to one of your dice). A face-down card that is not a defense can be played on a later turn (see below).
+- **Play a face-down card** that is not a defense. It costs an action, like playing it from your hand.
 
 You may also **pass** at any time to end your turn early.
 
@@ -82,11 +83,11 @@ A defender sees only their own dice as targets of an attack, never which of the 
 
 **Offensive cards** (they act on the opponent): Swap, Read, Curse, Distortion, Corruption, Jam, Stall, All In, Fate Swap and Chaos. These are the only cards that can be answered.
 
-**Face-down cards are defenses or decoys, nothing else.** Defenses can only be played face down and flip only to answer an offensive card. Any other card can be set face down as a decoy: it never does anything, and it is shown when the round ends. Cards a player plays face up from their hand take effect at once.
+**Face-down cards can be defenses, plays or bluffs.** Defenses can only be played face down and flip only to answer an offensive card. Any other card can be set face down and played on a later turn: that costs an action, exactly like playing it from your hand, and it takes effect (and opens an answer window if it is offensive) as normal. A face-down card that is never played is a bluff, and is shown when the round ends. Cards a player plays face up from their hand take effect at once.
 
 ## On the table
 
-So nobody loses track of what just happened, the screen lists recent events for both players, newest first. Each card is named **after it has taken effect**, so an attack stays unnamed while its target is still deciding. If a flipped defense answered it, that defense is named too. The list never shows dice, values, guesses, calls, targets, Read results or what is still face down. It also shows passes, face-down sets, a free reroll of the visible die, and a Double Agent that guessed right.
+So nobody loses track of what just happened, a rail on the left of the board lists recent events for both players, newest first (on narrow screens it becomes a strip above the board). Each card is named **after it has taken effect**, so an attack stays unnamed while its target is still deciding. If a flipped defense answered it, that defense is named too. The list never shows dice, values, guesses, calls, targets, Read results or what is still face down. It also shows passes, face-down sets, a free reroll of the visible die, and a Double Agent that guessed right.
 
 ## Scoring and Fate Roulette
 

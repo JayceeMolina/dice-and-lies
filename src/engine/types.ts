@@ -155,6 +155,8 @@ export interface MatchState {
 export type Action =
   | { type: 'play'; player: PlayerId; cardId: number; params?: CardParams }
   | { type: 'setFaceDown'; player: PlayerId; cardId: number; linkedDie?: number }
+  /** Play a card you set face down earlier. Costs an action, like playing it from your hand. Defenses cannot be flipped this way. */
+  | { type: 'flip'; player: PlayerId; cardId: number; params?: CardParams }
   /** Free reroll: once per round, on your turn, costs no action. */
   | { type: 'reroll'; player: PlayerId; dice: number[] }
   | { type: 'pass'; player: PlayerId }

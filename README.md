@@ -88,16 +88,16 @@ timer.sync();
 - `dispatch(action)` returns `{ ok: true, events }` or `{ ok: false, error }`.
 - Events never contain hidden dice values, so both players can receive them. `match.publicLog` keeps all of them, including `turnChanged` with the actions available.
 - When someone plays an **offensive** card against a defender with any face-down card, `waitingOnResponse` is true for **both** players, so the pause tells you nothing. The defender's `respond` view holds only their own answer options: it never says which card was played or which dice it is aimed at. Cards that are not offensive resolve at once, with no pause.
-- The screen shows an "On the table" list built only from `cardResolved`, `cardSetFaceDown`, `passed`, `visibleRerolled` and `predictionHit`. `cardResolved` is sent after any response, so an attack is never named while its target is deciding, and it carries no dice, values or guesses. The Card guide panel on the right lists every card and its effect.
+- The screen shows an "On the table" list built only from `cardResolved`, `cardSetFaceDown`, `passed`, `visibleRerolled` and `predictionHit`. `cardResolved` is sent after any response, so an attack is never named while its target is deciding, and it carries no dice, values or guesses. The Card guide panel on the right lists every card and its effect. The feed sits in a rail on the left of the board.
 - Replays (seed plus accepted actions) are **off by default** because they reveal every hidden die and card. Use `new Match({ seed, recordReplay: true })` and `match.exportReplay()` on a server or in your own tools, never in what a player receives.
 
 ## Rules in brief
 
 - **Rounds:** rounds 1-2 use 3 dice, 4 cards and 1 action per turn; rounds 3-4 use 4 dice, 6 cards and 2 actions; round 5 onwards uses 5 dice, 8 cards and 3 actions.
 - **Dice:** you see all of yours and one of your opponent's.
-- **Turns:** spend your actions to play a card or set a card face down. Pass any time. Once per round you also get a free reroll of any of your dice.
+- **Turns:** spend your actions to play a card, set a card face down, or play a card you set face down earlier. Pass any time. Once per round you also get a free reroll of any of your dice.
 - **Round end:** two real passes in a row, or both players reaching the turn cap (5 / 6 / 7 turns each).
 - **Clock:** 90 seconds per turn, refreshed every turn. On timeout the turn passes.
-- **Face-down cards:** as many as you like, and they are defenses or decoys only. Any card can be a decoy. Die-specific defenses are secretly linked to one of your dice. A defense flips only to answer an offensive card.
+- **Face-down cards:** as many as you like. A defense flips only to answer an offensive card. Any other card can be played from face down later for one action, or left as a bluff. Die-specific defenses are secretly linked to one of your dice.
 - **Scoring:** the lowest distance to the target wins. A tie means no loser and the next round starts.
 - **Fate Roulette:** the loser's elimination chance is 1/6, 1/5, 1/4, 1/3, 1/2, then certain. The loser draws 1 extra card next round.

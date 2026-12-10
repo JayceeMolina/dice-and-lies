@@ -1,5 +1,5 @@
 import { Game } from './game';
-import { mountGuide } from './guide';
+import { guideIsOpen, mountGuide, toggleGuide } from './guide';
 import { freshUi, render } from './view';
 
 const root = document.getElementById('app');
@@ -22,6 +22,12 @@ const draw = (): void => {
 };
 
 mountGuide();
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && guideIsOpen()) {
+    toggleGuide();
+    draw();
+  }
+});
 const game = new Game(draw);
 window.setInterval(tick, 100);
 draw();

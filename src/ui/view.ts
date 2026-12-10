@@ -69,7 +69,7 @@ export function render(root: HTMLElement, game: Game, ui: UiState, refresh: () =
     h(
       'main',
       { class: 'table' },
-      h('div', { class: 'felt' }, opponent(ctx), centre(ctx), mine(ctx)),
+      h('div', { class: 'layout' }, table(ctx), h('div', { class: 'felt' }, opponent(ctx), centre(ctx), mine(ctx))),
     ),
   );
 }
@@ -195,7 +195,7 @@ function mine(ctx: Ctx): HTMLElement {
                 ? `Guards die ${f.linkedDie + 1}`
                 : CARD_DEFS[f.card.name].category === 'defense'
                   ? 'Answers any offensive card'
-                  : 'Decoy',
+                  : 'Costs an action to play',
             ),
           ),
         )
@@ -311,7 +311,8 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
   };
   const parts: Child[] = [h('h3', {}, card.name), h('p', {}, def.text)];
 
-  for (const kind of sel.down ? [] : inputsFor(card.name)) {
+  const answerOnly = sel.down && def.category === 'defense';
+  for (const kind of answerOnly ? [] : inputsFor(card.name)) {
     switch (kind) {
       case 'die':
         parts.push(
@@ -379,15 +380,18 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
 
   const buttons: Child[] = [];
   if (sel.down) {
-    parts.push(
-      h(
-        'p',
-        { class: 'muted' },
-        def.category === 'defense'
-          ? 'This defense can answer an offensive card. When one is played against you, you choose whether to flip it.'
-          : 'A decoy. It stays face down, does nothing, and is shown when the round ends.',
-      ),
-    );
+    if (answerOnly) {
+      parts.push(
+        h('p', { class: 'muted' }, 'This defense can answer an offensive card. When one is played against you, you choose whether to flip it.'),
+      );
+    } else {
+      buttons.push(
+        h('button', { class: 'primary', disabled: !ctx.myTurn, onclick: () => ctx.act({ type: 'flip', player: YOU, cardId: card.id, params }) }, 'Play card'),
+      );
+      parts.push(
+        h('p', { class: 'muted' }, 'Playing a face-down card costs an action, like playing it from your hand. Leave it and it stays a bluff until the round ends.'),
+      );
+    }
   } else {
     if (def.category !== 'defense') {
       buttons.push(
@@ -533,7 +537,6 @@ function centre(ctx: Ctx): HTMLElement {
     'section',
     { class: 'centre' },
     h('div', { class: 'plate' }, h('span', {}, 'Closest wins'), h('strong', {}, ctx.v.target)),
-    table(ctx),
     status(ctx),
     resultPanel(ctx),
   );
@@ -543,11 +546,11 @@ function centre(ctx: Ctx): HTMLElement {
 
 const ANSWER_WORDS: Partial<Record<CardName, string>> = { Nullify: 'Cancelled by', Redirect: 'Redirected by' };
 
-function feedLine(e: FeedEntry, big: boolean, fresh: boolean): HTMLElement {
+function feedLine(e: FeedEntry, newest: boolean, fresh: boolean): HTMLElement {
   const mineEntry = e.player === YOU;
-  const who = mineEntry ? 'You' : 'Opponent';
-  const base = `entry ${mineEntry ? 'by-me' : 'by-them'}${big ? ' big-entry' : ''}${fresh ? ' fresh' : ''}`;
-  const reroll = mineEntry ? 'rerolled the die your opponent can see.' : 'rerolled the die you can see.';
+  const base = `entry ${mineEntry ? 'by-me' : 'by-them'}${newest ? ' newest' : ''}${fresh ? ' fresh' : ''}`;
+  const who = h('span', { class: 'who' }, mineEntry ? 'You' : 'Opponent');
+  const note = (text: string): HTMLElement => h('li', { class: base }, who, h('span', { class: 'what' }, text));
 
   switch (e.kind) {
     case 'card': {
@@ -555,20 +558,20 @@ function feedLine(e: FeedEntry, big: boolean, fresh: boolean): HTMLElement {
       return h(
         'li',
         { class: `${base} ${def.category}`, title: `${e.card}: ${def.text}` },
-        h('span', { class: 'who' }, `${who} played`),
-        h('b', {}, e.card),
+        who,
+        h('b', { class: 'name' }, e.card),
         h('span', { class: 'cat' }, CATEGORY_LABELS[def.category]),
         e.answeredBy ? h('em', {}, `${ANSWER_WORDS[e.answeredBy] ?? 'Blocked by'} ${e.answeredBy}`) : null,
       );
     }
     case 'faceDown':
-      return h('li', { class: base }, h('span', { class: 'back' }), h('span', {}, `${who} set a card face down.`));
+      return h('li', { class: base }, who, h('span', { class: 'what' }, h('span', { class: 'back' }), 'set a card face down'));
     case 'pass':
-      return h('li', { class: base }, h('span', {}, `${who} passed.`));
+      return note('passed');
     case 'reroll':
-      return h('li', { class: base }, h('span', {}, `${who} ${reroll}`));
+      return note(mineEntry ? 'rerolled the die your opponent can see' : 'rerolled the die you can see');
     case 'draw':
-      return h('li', { class: base }, h('span', {}, `${who === 'You' ? 'Your' : "Opponent's"} Double Agent guessed right: 1 card drawn.`));
+      return note('guessed right with Double Agent and drew a card');
   }
 }
 
@@ -578,14 +581,14 @@ function feedLine(e: FeedEntry, big: boolean, fresh: boolean): HTMLElement {
  */
 function table(ctx: Ctx): HTMLElement {
   const { game, ui } = ctx;
-  const entries = game.feed.slice(-8).reverse();
+  const entries = game.feed.slice(-12).reverse();
   const newest = game.feed.length > 0 ? game.feed[game.feed.length - 1].id : 0;
   const animate = newest > ui.seenFeed;
   ui.seenFeed = newest;
   return h(
     'section',
     { class: 'feed', label: 'On the table', live: true },
-    h('h3', {}, 'On the table'),
+    h('h2', {}, 'On the table'),
     entries.length === 0
       ? h('p', { class: 'muted' }, 'Nothing played yet this round.')
       : h('ol', {}, ...entries.map((e, i) => feedLine(e, i === 0, animate && i === 0))),

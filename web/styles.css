@@ -18,12 +18,11 @@ button.ghost { background: none; }
 :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 .muted { color: var(--muted); }
 
-.top { display: flex; align-items: baseline; gap: 1rem; padding: .9rem 1.25rem; border-bottom: 1px solid var(--line); }
-.top h1 { font-size: 1.6rem; }
-.round { margin: 0; color: var(--muted); flex: 1; }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem; padding: .9rem 1.25rem; border-bottom: 1px solid var(--line); }
+.top h1 { font-size: 1.6rem; white-space: nowrap; }
+.round { margin: 0; color: var(--muted); flex: 1 1 14rem; }
 .top .ghost { white-space: nowrap; }
 
-.table { padding: 1.25rem; max-width: 64rem; margin: 0 auto; }
 .felt { display: grid; gap: 1rem; }
 .seat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.1rem; }
 .seat.mine { border-color: #6a5260; }
@@ -92,38 +91,57 @@ button.ghost { background: none; }
 .panel .btns { justify-content: flex-start; margin-top: .6rem; }
 
 /* Card guide: docked on the right so it can be read beside the board. Built from the engine's card list. */
-.guide { position: fixed; top: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; width: min(24rem, 100vw); color: var(--text); background: var(--panel); border-left: 1px solid var(--brass); box-shadow: -8px 0 24px rgba(0, 0, 0, .35); }
+:root { --guide-w: 28rem; }
+.guide { position: fixed; top: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; width: min(var(--guide-w), 100vw); color: var(--text); background: var(--panel); border-left: 1px solid var(--brass); box-shadow: -8px 0 24px rgba(0, 0, 0, .35); font-size: 1.06rem; line-height: 1.5; }
 .guide[hidden] { display: none; }
-.guide-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem 1.1rem; border-bottom: 1px solid var(--line); }
-.guide-head h2 { font-size: 1.3rem; }
-.guide-body { overflow-y: auto; padding: 1rem 1.1rem 1.4rem; }
-.guide-body > p { margin: 0 0 .8rem; color: var(--muted); font-size: .9rem; }
-.guide-cat { margin-top: 1.1rem; padding-left: .8rem; border-left: 5px solid var(--cat, var(--line)); }
-.guide-cat h3 { font-size: 1.05rem; color: var(--cat); }
-.guide-cat dl { margin: .4rem 0 0; }
-.guide-cat dt { margin-top: .55rem; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 700; }
-.guide-cat dd { margin: .1rem 0 0; font-size: .88rem; color: var(--muted); }
-.tag { margin-left: .45rem; padding: .02rem .4rem; border: 1px solid var(--line); border-radius: 99px; font: 400 .7rem system-ui, sans-serif; color: var(--muted); white-space: nowrap; }
+.guide-head { padding: 1rem 1.4rem .8rem; border-bottom: 1px solid var(--line); }
+.guide-head h2 { font-size: 1.55rem; }
+.guide-body { overflow-y: auto; padding: 1.1rem 1.4rem 2rem; overscroll-behavior: contain; }
+.guide-basics { list-style: none; margin: 0 0 .4rem; padding: 0; display: grid; gap: .8rem; }
+.guide-basics li { color: var(--muted); }
+.guide-basics b { display: block; color: var(--text); font-size: 1.08rem; }
+.guide-cat { margin-top: 1.6rem; padding-top: .9rem; border-top: 3px solid var(--cat, var(--line)); }
+.guide-cat h3 { font-size: 1.25rem; color: var(--cat); }
+.guide-cat dl { margin: .5rem 0 0; display: grid; gap: .9rem; }
+.g-item dt { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 700; font-size: 1.15rem; }
+.g-item dd { margin: .15rem 0 0; color: #cdbfae; }
+.tag { margin-left: .5rem; padding: .05rem .5rem; border: 1px solid var(--line); border-radius: 99px; font: 400 .8rem system-ui, sans-serif; color: var(--muted); white-space: nowrap; vertical-align: .1em; }
 .tag-off { border-color: var(--blood); color: #ff9aa2; }
 /* With room to spare the board makes space for the guide. On narrow screens the guide floats over it. */
-@media (min-width: 70rem) { body.guide-open { padding-right: 24rem; } }
+body { transition: padding-right .2s ease; }
+@media (min-width: 70rem) { body.guide-open { padding-right: var(--guide-w); } }
+@media (prefers-reduced-motion: reduce) { body { transition: none; } }
+
+/* The board and the feed. The feed is a rail on the left when there is room, and a strip above the board when there is not. */
+.table { padding: 1.25rem; max-width: 82rem; margin: 0 auto; }
+.layout { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 56rem) { body:not(.guide-open) .layout { grid-template-columns: 17rem minmax(0, 1fr); } }
+@media (min-width: 90rem) { body.guide-open .layout { grid-template-columns: 17rem minmax(0, 1fr); } }
 
 /* On the table: what just happened, newest first. Names only, never dice, values or guesses. */
-.feed { width: 100%; max-width: 42rem; text-align: left; }
-.feed h3 { font-size: .95rem; color: var(--muted); margin-bottom: .4rem; }
-.feed ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
-.entry { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .6rem; padding: .3rem .7rem; background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--cat, var(--line)); border-radius: 8px; font-size: .88rem; color: var(--muted); }
-.entry.by-me { border-right: 3px solid var(--teal); }
-.entry.by-them { border-right: 3px solid var(--blood); }
-.entry b { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; color: var(--text); font-size: 1.02rem; }
-.entry .cat { color: var(--cat); font-size: .75rem; }
-.entry em { font-style: normal; color: var(--teal); font-size: .8rem; }
-.entry .who { color: var(--text); }
-.entry.big-entry { padding: .6rem .9rem; font-size: 1rem; background: #2d2026; }
-.entry.big-entry b { font-size: 1.35rem; }
+.feed { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: .9rem; }
+.feed h2 { font-size: 1.15rem; margin-bottom: .6rem; }
+.feed ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.entry { display: grid; gap: .1rem; padding: .45rem .7rem .5rem; background: #2c2027; border-left: 4px solid var(--teal); border-radius: 6px; font-size: .95rem; color: var(--muted); }
+.entry.by-them { border-left-color: var(--blood); }
+.entry .who { font-size: .85rem; color: var(--teal); }
+.entry.by-them .who { color: #ff9aa2; }
+.entry .name { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; color: var(--text); font-size: 1.12rem; }
+.entry .cat { color: var(--cat); font-size: .85rem; }
+.entry .what { color: var(--text); }
+.entry em { font-style: normal; color: var(--brass); font-size: .88rem; }
+.entry .back { display: inline-block; width: 1rem; height: 1.4rem; margin-right: .4rem; vertical-align: middle; }
+.entry.newest { background: #382730; }
+.entry.newest .name { font-size: 1.3rem; }
 .entry.fresh { animation: pop .5s ease-out; }
 @keyframes pop { from { transform: scale(.96); box-shadow: 0 0 0 0 var(--brass); } 60% { box-shadow: 0 0 0 6px rgba(201, 162, 74, .35); } to { transform: none; box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .entry.fresh { animation: none; } }
+/* Rail mode: stays in view while the page scrolls, and scrolls on its own if it gets long. */
+@media (min-width: 56rem) { body:not(.guide-open) .feed { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; } }
+@media (min-width: 90rem) { body.guide-open .feed { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; } }
+/* Strip mode: one line of entries that scrolls sideways, newest first. */
+@media (max-width: 55.99rem) { .feed ol { display: flex; overflow-x: auto; padding-bottom: .3rem; } .entry { flex: 0 0 13rem; } }
+@media (min-width: 56rem) and (max-width: 89.99rem) { body.guide-open .feed ol { display: flex; overflow-x: auto; padding-bottom: .3rem; } body.guide-open .entry { flex: 0 0 13rem; } }
 
 @media (max-width: 30rem) {
   .card { width: calc(50% - .3rem); }

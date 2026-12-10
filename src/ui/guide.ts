@@ -9,11 +9,31 @@ let open = typeof window.matchMedia === 'function' && window.matchMedia('(min-wi
 
 export const guideIsOpen = (): boolean => open;
 
+/** The short rules shown above the cards. Each one is a heading and one or two plain sentences. */
+const BASICS: Array<[string, string]> = [
+  [
+    'Winning a round',
+    'Get your dice total closest to the target. The closer player wins. The other player spins Fate Roulette, and the odds of elimination climb with every loss.',
+  ],
+  [
+    'Face-down cards',
+    'Set as many as you like. Your opponent sees that you set one, never what it is or which die it guards. A defense flips only to answer an offensive card, and you choose when. Any other card can be played on a later turn for one action, or left face down as a bluff until the round ends.',
+  ],
+  [
+    'Offensive cards',
+    'They act on your opponent, and they are the only cards your opponent can answer. Defenses can only be set face down.',
+  ],
+  [
+    'On the table',
+    'Once a card has taken effect, its name shows for both players. The dice, numbers and guesses behind it never do.',
+  ],
+];
+
 /**
  * The card guide. It is a panel docked on the right of the screen, so you can read it while you
  * look at the board. It is built from the engine's own card list, so the names and effects shown
  * here are always the real ones. It lives outside the main screen, so redraws never close it or
- * reset its scroll position.
+ * reset its scroll position. The header button shows and hides it, and so does the Escape key.
  */
 function build(): HTMLElement {
   const aside = document.createElement('aside');
@@ -29,9 +49,11 @@ function build(): HTMLElement {
       h(
         'dl',
         {},
-        ...names.flatMap((name) => {
+        ...names.map((name) => {
           const def = CARD_DEFS[name];
-          return [
+          return h(
+            'div',
+            { class: 'g-item' },
             h(
               'dt',
               {},
@@ -40,36 +62,21 @@ function build(): HTMLElement {
               def.offensive ? h('span', { class: 'tag tag-off' }, 'Offensive') : null,
             ),
             h('dd', {}, def.text),
-          ];
+          );
         }),
       ),
     );
   });
 
   aside.append(
-    h(
-      'div',
-      { class: 'guide-head' },
-      h('h2', { id: 'guide-title' }, 'Card guide'),
-      h('button', { class: 'ghost', onclick: toggleGuide }, 'Close'),
-    ),
+    h('div', { class: 'guide-head' }, h('h2', { id: 'guide-title' }, 'Card guide')),
     h(
       'div',
       { class: 'guide-body' },
       h(
-        'p',
-        {},
-        'Get your dice total as close to the target as you can. The closer player wins the round. The other player spins Fate Roulette, and the odds of elimination climb with every loss.',
-      ),
-      h(
-        'p',
-        {},
-        'You can set as many cards face down as you like. They are defenses or decoys. Your opponent sees that you set one, never what it is or which die it guards. A defense flips only to answer an offensive card, and you choose when. Any other card stays face down as a decoy: it does nothing and is shown when the round ends.',
-      ),
-      h(
-        'p',
-        {},
-        'Offensive cards act on your opponent, and they are the only cards your opponent can answer. Defense cards can only be set face down. Once a card has taken effect, its name appears in "On the table" for both players, but never the dice, numbers or guesses behind it.',
+        'ul',
+        { class: 'guide-basics' },
+        ...BASICS.map(([title, text]) => h('li', {}, h('b', {}, title), text)),
       ),
       ...sections,
     ),
