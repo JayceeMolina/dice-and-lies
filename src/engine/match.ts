@@ -172,7 +172,9 @@ export class Match {
       const pl = s.players[p];
       pl.dice = Array.from({ length: cfg.dice }, () => this.rng.int(1, DIE_SIDES));
       pl.visibleDie = this.rng.int(0, cfg.dice - 1);
-      pl.hand = [];
+      // An unused Peek is never lost: it comes back into your hand next round.
+      const keep = [...pl.hand, ...pl.faceDown.map((f) => f.card)].filter((c) => c.name === 'Peek');
+      pl.hand = keep;
       pl.faceDown = [];
       pl.lockedAll = Array(cfg.dice).fill(false);
       pl.blind = Array(cfg.dice).fill(false);
@@ -273,10 +275,7 @@ export class Match {
     }
 
     me.rerolled = true;
-    for (const d of dice) {
-      me.dice[d] = this.rng.int(1, DIE_SIDES);
-      me.exposed[d] = false;
-    }
+    for (const d of dice) me.dice[d] = this.rng.int(1, DIE_SIDES);
 
     // Rerolling hidden dice leaves no trace. Rerolling the die your opponent can see is public.
     const events: GameEvent[] = [];
@@ -614,8 +613,6 @@ export class Match {
       [da[a.die], db[b.die]] = [db[b.die], da[a.die]];
       changed.push(a, b);
     }
-    // A die that changed is no longer the value anyone peeked at.
-    for (const ref of changed) s.players[ref.player].exposed[ref.die] = false;
     if (changed.length) events.push({ type: 'diceChanged', refs: changed });
 
     switch (card.name) {

@@ -44,7 +44,7 @@ export const CARD_DEFS: Record<CardName, CardDef> = {
   Redirect: def('Redirect', 'defense', 'Linked die: move an effect aimed at it to another of your dice.', { needsLink: true }),
   Nullify: def('Nullify', 'defense', 'Cancel one offensive card your opponent plays.', { weight: 0.5 }),
   Read: def('Read', 'prediction', 'Guess a hidden opposing die. If correct, reduce your distance by 2.', { offensive: true }),
-  Peek: def('Peek', 'prediction', 'Look at one of your opponent\'s hidden dice. You are only dealt this card once per match.', { oncePerMatch: true }),
+  Peek: def('Peek', 'prediction', 'Pick one of your opponent\'s hidden dice and see it for the rest of the round, even if it changes. You can only ever get one Peek per match.', { oncePerMatch: true }),
   'Double Agent': def('Double Agent', 'prediction', "Name the category of your opponent's next revealed card. If correct, draw 1 card."),
   Fortune: def('Fortune', 'prediction', "Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1."),
   Curse: def('Curse', 'sabotage', 'Choose an opposing die. It is rerolled.', { offensive: true }),

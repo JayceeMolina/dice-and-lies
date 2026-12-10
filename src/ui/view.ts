@@ -173,19 +173,11 @@ function totalLine(ctx: Ctx): HTMLElement {
   const known = dice.filter((d): d is number => d !== null);
   const hiddenCount = dice.length - known.length;
   const total = known.reduce((a, b) => a + b, 0);
-  const gap = total - ctx.v.target;
-  const note =
-    hiddenCount > 0
-      ? `A Distortion hides ${hiddenCount === 1 ? 'one of your dice' : `${hiddenCount} of your dice`} from you.`
-      : gap === 0
-        ? 'Exactly on the target.'
-        : `${Math.abs(gap)} ${gap > 0 ? 'above' : 'below'} the target of ${ctx.v.target}.`;
   return h(
     'p',
     { class: 'total', label: 'Your dice total' },
     h('span', {}, 'Your total'),
     h('strong', {}, hiddenCount > 0 ? `${total} + ?` : String(total)),
-    h('span', { class: 'note' }, note),
   );
 }
 

@@ -710,16 +710,27 @@ describe('prediction cards', () => {
     expect(m.viewFor(1).opponent.dice).toEqual([null, null, null].map((_, i) => (i === m.state.players[0].visibleDie ? m.state.players[0].dice[i] : null)));
   });
 
-  it('a peeked die goes unknown again once it changes', () => {
+  it('you keep seeing a peeked die after it changes', () => {
     const m = setup();
     setDice(m, 1, [6, 4, 2]);
     const peek = give(m, 0, 'Peek');
     must(m.dispatch({ type: 'play', player: 0, cardId: peek, params: { target: 1 } }));
     expect(m.viewFor(0).opponent.dice[1]).toBe(4);
-    // The owner rerolls it with their free reroll.
     m.state.active = 1;
-    must(m.dispatch({ type: 'reroll', player: 1, dice: [1] }));
-    expect(m.viewFor(0).opponent.dice[1]).toBeNull();
+    m.state.players[1].dice[1] = 5;
+    expect(m.viewFor(0).opponent.dice[1]).toBe(5);
+  });
+
+  it('an unused Peek carries over to the next round, in hand or face down', () => {
+    const m = setup();
+    const a = give(m, 0, 'Peek');
+    const b = give(m, 1, 'Peek');
+    m.state.players[1].hand = m.state.players[1].hand.filter((c) => c.id !== b);
+    m.state.players[1].faceDown.push({ card: { id: b, name: 'Peek' }, linkedDie: null });
+    m.state.phase = 'betweenRounds';
+    must(m.dispatch({ type: 'nextRound' }));
+    expect(m.state.players[0].hand.some((c) => c.id === a)).toBe(true);
+    expect(m.state.players[1].hand.some((c) => c.id === b)).toBe(true);
   });
 
   it('Peek is not an offensive card and cannot target a die you already know', () => {
@@ -737,16 +748,16 @@ describe('prediction cards', () => {
   it('a player is dealt Peek at most once per match', () => {
     for (let seed = 1; seed <= 40; seed++) {
       const m = new Match({ seed });
-      const seen: [number, number] = [0, 0];
+      const ids: [Set<number>, Set<number>] = [new Set(), new Set()];
       for (let round = 1; round <= 8; round++) {
         for (const p of [0, 1] as const) {
-          seen[p] += m.state.players[p].hand.filter((c) => c.name === 'Peek').length;
+          for (const c of m.state.players[p].hand) if (c.name === 'Peek') ids[p].add(c.id);
         }
         m.state.phase = 'betweenRounds';
         if (round < 8) must(m.dispatch({ type: 'nextRound' }));
       }
-      expect(seen[0]).toBeLessThanOrEqual(1);
-      expect(seen[1]).toBeLessThanOrEqual(1);
+      expect(ids[0].size).toBeLessThanOrEqual(1);
+      expect(ids[1].size).toBeLessThanOrEqual(1);
     }
   });
 

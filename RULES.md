@@ -68,7 +68,7 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | Defense | Dice Shield, Lockdown, Redirect | See Responses. Linked to one of your dice. |
 | Defense | Nullify (rare) | See Responses. |
 | Prediction | Read | Guess a hidden opposing die. If correct, reduce your distance by 2. |
-| Prediction | Peek (once per match) | Look at one of your opponent's hidden dice. You are only dealt this card once per match. |
+| Prediction | Peek (once per match) | Pick one of your opponent's hidden dice and see it for the rest of the round, even if it changes. You can only ever get one Peek per match. |
 | Prediction | Double Agent | Name the category of your opponent's next revealed card. If correct, draw 1 card. |
 | Prediction | Fortune | Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1. |
 | Sabotage | Curse | Choose an opposing die. It is rerolled. |
@@ -82,7 +82,7 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | High risk | Desperation | Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round. |
 | High risk | Chaos (rare) | Reroll 1 random die from each player. |
 
-**Peek** is not offensive, so it cannot be answered. Its name appears on the table like any card, so your opponent learns that you looked, but never which die. What you saw stays on your screen only until that die changes (a reroll, Curse, Swap and so on), and then it is hidden again. Each player can be dealt Peek at most once per match, in any round.
+**Peek** is not offensive, so it cannot be answered. Its name appears on the table like any card, so your opponent learns that you looked, but never which die. Once you have peeked at a die you keep seeing its value for the rest of the round, even if it changes. An unused Peek stays in your hand for the next round. Each player can only ever get one Peek per match.
 
 **Offensive cards** (they act on the opponent): Swap, Read, Curse, Distortion, Corruption, Jam, Stall, All In, Fate Swap and Chaos. These are the only cards that can be answered.
 

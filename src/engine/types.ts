@@ -74,7 +74,7 @@ export interface PlayerState {
   lockedAll: boolean[];
   /** Distortion: the owner cannot see this die's value until the reveal. */
   blind: boolean[];
-  /** Peek: the opponent has looked at this die and it has not changed since. Never shown to the owner. */
+  /** Peek: the opponent has looked at this die and keeps seeing its value for the rest of the round, even if it changes. Never shown to the owner. */
   exposed: boolean[];
   readBonus: number;
   fortunes: Array<'above' | 'below'>;
