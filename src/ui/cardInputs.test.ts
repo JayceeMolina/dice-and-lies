@@ -8,6 +8,7 @@ describe('card inputs', () => {
     expect(inputsFor('Swap')).toEqual(['die', 'target']);
     expect(inputsFor('Read')).toEqual(['hiddenTarget', 'guess']);
     expect(inputsFor('Fortune')).toEqual(['call']);
+    expect(inputsFor('Peek')).toEqual(['hiddenTarget']);
   });
 
   it('asks for nothing on cards that need no choice', () => {

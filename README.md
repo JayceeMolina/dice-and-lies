@@ -39,7 +39,7 @@ See `SECURITY.md` for the safety, cost and legal rules and `RULES.md` for the fu
 src/engine/
   types.ts      shared types: cards, state, actions, events, per-player views
   config.ts     per-round dice, targets, cards, actions and turn cap; roulette odds; the 90 s turn clock
-  cards.ts      the 20 cards and the weighted random draw
+  cards.ts      the 21 cards and the weighted random draw
   rng.ts        seeded random numbers (reproducible matches and tests)
   match.ts      the Match class: all game rules, public log, optional replay
   timers.ts     MatchTimer: the one 90 second clock per turn

@@ -145,8 +145,14 @@ export class Bot {
     // 5. Predictions.
     const fortune = find('Fortune');
     if (fortune && chance(0.7)) return act(fortune, { call: oppTotal > v.target ? 'above' : 'below' });
+    const peek = find('Peek');
+    const unknown = hidden.filter((i) => opp.dice[i] === null);
+    if (peek && unknown.length > 0 && chance(0.85)) return act(peek, { target: rng.pick(unknown) });
     const read = find('Read');
     if (read && hidden.length > 0 && chance(0.8)) {
+      // A die it already peeked at is a sure guess.
+      const known = hidden.filter((i) => opp.dice[i] !== null);
+      if (known.length > 0) return act(read, { target: known[0], guess: opp.dice[known[0]] as number });
       return act(read, { target: rng.pick(hidden), guess: rng.int(1, DIE_SIDES) });
     }
     const agent = find('Double Agent');

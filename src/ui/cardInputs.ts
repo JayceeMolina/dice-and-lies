@@ -10,6 +10,7 @@ const INPUTS: Partial<Record<CardName, InputKind[]>> = {
   Curse: ['target'],
   Distortion: ['hiddenTarget'],
   Read: ['hiddenTarget', 'guess'],
+  Peek: ['hiddenTarget'],
   'Double Agent': ['category'],
   Fortune: ['call'],
 };

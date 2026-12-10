@@ -17,6 +17,7 @@ export type CardName =
   | 'Redirect'
   | 'Nullify'
   | 'Read'
+  | 'Peek'
   | 'Double Agent'
   | 'Fortune'
   | 'Curse'
@@ -73,6 +74,8 @@ export interface PlayerState {
   lockedAll: boolean[];
   /** Distortion: the owner cannot see this die's value until the reveal. */
   blind: boolean[];
+  /** Peek: the opponent has looked at this die and it has not changed since. Never shown to the owner. */
+  exposed: boolean[];
   readBonus: number;
   fortunes: Array<'above' | 'below'>;
   jammed: boolean;
@@ -239,7 +242,7 @@ export interface MatchView {
     canReroll: boolean;
   };
   opponent: {
-    /** Only the visible die is known. */
+    /** The visible die, plus any hidden die you looked at with Peek that has not changed since. */
     dice: Array<number | null>;
     visibleDie: number;
     handSize: number;

@@ -15,6 +15,8 @@ export interface CardDef {
    * face-down defense. Every other card resolves at once and tells the opponent nothing.
    */
   offensive: boolean;
+  /** Each player can be dealt this card at most once per match. */
+  oncePerMatch: boolean;
   text: string;
 }
 
@@ -22,7 +24,7 @@ const def = (
   name: CardName,
   category: CardCategory,
   text: string,
-  opts: { weight?: number; needsLink?: boolean; offensive?: boolean } = {},
+  opts: { weight?: number; needsLink?: boolean; offensive?: boolean; oncePerMatch?: boolean } = {},
 ): CardDef => ({
   name,
   category,
@@ -30,6 +32,7 @@ const def = (
   weight: opts.weight ?? 1,
   needsLink: opts.needsLink ?? false,
   offensive: opts.offensive ?? false,
+  oncePerMatch: opts.oncePerMatch ?? false,
 });
 
 export const CARD_DEFS: Record<CardName, CardDef> = {
@@ -41,6 +44,7 @@ export const CARD_DEFS: Record<CardName, CardDef> = {
   Redirect: def('Redirect', 'defense', 'Linked die: move an effect aimed at it to another of your dice.', { needsLink: true }),
   Nullify: def('Nullify', 'defense', 'Cancel one offensive card your opponent plays.', { weight: 0.5 }),
   Read: def('Read', 'prediction', 'Guess a hidden opposing die. If correct, reduce your distance by 2.', { offensive: true }),
+  Peek: def('Peek', 'prediction', 'Look at one of your opponent\'s hidden dice. You are only dealt this card once per match.', { oncePerMatch: true }),
   'Double Agent': def('Double Agent', 'prediction', "Name the category of your opponent's next revealed card. If correct, draw 1 card."),
   Fortune: def('Fortune', 'prediction', "Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1."),
   Curse: def('Curse', 'sabotage', 'Choose an opposing die. It is rerolled.', { offensive: true }),
@@ -50,20 +54,21 @@ export const CARD_DEFS: Record<CardName, CardDef> = {
   Overtime: def('Overtime', 'tempo', 'Gain 1 extra action this turn. The card itself costs no action in the end.', { weight: 0.5 }),
   Stall: def('Stall', 'tempo', 'Your opponent has 1 fewer action on their next turn (minimum 1). Only works when turns have 2 or more actions.', { offensive: true }),
   'All In': def('All In', 'highrisk', "This round's loser counts 2 losses instead of 1. It does not stack.", { offensive: true }),
-  'Fate Swap': def('Fate Swap', 'highrisk', 'Exchange the two dice totals at scoring.', { weight: 0.5, offensive: true }),
+  'Fate Swap': def('Fate Swap', 'highrisk', 'When the round is scored, you and your opponent trade totals: you are judged on theirs, and they on yours. Two Fate Swaps cancel out.', { weight: 0.5, offensive: true }),
   Desperation: def('Desperation', 'highrisk', 'Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round.'),
   Chaos: def('Chaos', 'highrisk', 'Reroll 1 random die from each player.', { weight: 0.5, offensive: true }),
 };
 
 export const CARD_NAMES = Object.keys(CARD_DEFS) as CardName[];
 
-/** Weighted random card name. Duplicates are allowed. */
-export function drawCardName(rng: Rng): CardName {
-  const total = CARD_NAMES.reduce((sum, n) => sum + CARD_DEFS[n].weight, 0);
+/** Weighted random card name. Duplicates are allowed, except for names in `exclude`. */
+export function drawCardName(rng: Rng, exclude: ReadonlySet<CardName> = new Set()): CardName {
+  const pool = CARD_NAMES.filter((n) => !exclude.has(n));
+  const total = pool.reduce((sum, n) => sum + CARD_DEFS[n].weight, 0);
   let roll = rng.next() * total;
-  for (const name of CARD_NAMES) {
+  for (const name of pool) {
     roll -= CARD_DEFS[name].weight;
     if (roll < 0) return name;
   }
-  return CARD_NAMES[CARD_NAMES.length - 1];
+  return pool[pool.length - 1];
 }

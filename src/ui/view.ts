@@ -84,16 +84,17 @@ function die(value: number | null, cls = ''): HTMLElement {
   return h('span', { class: `die ${cls}`, label: `Die showing ${value}` }, ...cells);
 }
 
-function seatNotes(seat: Seat, i: number, mineSeat: boolean, blind: boolean): string[] {
+function seatNotes(seat: Seat, i: number, mineSeat: boolean, blind: boolean, peeked: boolean): string[] {
   const notes: string[] = [];
   if (i === seat.visibleDie) notes.push(mineSeat ? 'opponent sees this' : 'you see this');
+  if (peeked) notes.push('you peeked');
   if (blind) notes.push('hidden by Distortion');
   if (seat.lockedAll[i]) notes.push('locked');
   return notes;
 }
 
 function slot(value: number | null, i: number, seat: Seat, mineSeat: boolean): HTMLElement {
-  const notes = seatNotes(seat, i, mineSeat, mineSeat && value === null);
+  const notes = seatNotes(seat, i, mineSeat, mineSeat && value === null, !mineSeat && value !== null && i !== seat.visibleDie);
   return h(
     'div',
     { class: 'slot' },
@@ -166,6 +167,28 @@ function cardEl(card: Card, selected: boolean, onclick: () => void, note?: strin
   );
 }
 
+/** Your dice added up, and how far that is from the target. A Distortion can hide part of it. */
+function totalLine(ctx: Ctx): HTMLElement {
+  const { dice } = ctx.v.me;
+  const known = dice.filter((d): d is number => d !== null);
+  const hiddenCount = dice.length - known.length;
+  const total = known.reduce((a, b) => a + b, 0);
+  const gap = total - ctx.v.target;
+  const note =
+    hiddenCount > 0
+      ? `A Distortion hides ${hiddenCount === 1 ? 'one of your dice' : `${hiddenCount} of your dice`} from you.`
+      : gap === 0
+        ? 'Exactly on the target.'
+        : `${Math.abs(gap)} ${gap > 0 ? 'above' : 'below'} the target of ${ctx.v.target}.`;
+  return h(
+    'p',
+    { class: 'total', label: 'Your dice total' },
+    h('span', {}, 'Your total'),
+    h('strong', {}, hiddenCount > 0 ? `${total} + ?` : String(total)),
+    h('span', { class: 'note' }, note),
+  );
+}
+
 function mine(ctx: Ctx): HTMLElement {
   const { ui, v } = ctx;
   const m = v.me;
@@ -180,6 +203,7 @@ function mine(ctx: Ctx): HTMLElement {
     { class: 'seat mine' },
     seatHead('You', m.losses, m.jammed),
     h('div', { class: 'dice' }, ...m.dice.map((d, i) => slot(d, i, m, true))),
+    totalLine(ctx),
     rerollBox(ctx),
     m.faceDown.length > 0
       ? h(
@@ -329,8 +353,9 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
             dieOpts(
               v.opponent.dice,
               (i) =>
-                (card.name !== 'Read' && v.opponent.lockedAll[i]) ||
-                (kind === 'hiddenTarget' && i === v.opponent.visibleDie),
+                (card.name !== 'Read' && card.name !== 'Peek' && v.opponent.lockedAll[i]) ||
+                (kind === 'hiddenTarget' && i === v.opponent.visibleDie) ||
+                (card.name === 'Peek' && v.opponent.dice[i] !== null),
             ),
             params.target,
             (x) => set({ target: x as number }),
@@ -527,7 +552,7 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
       h('thead', {}, h('tr', {}, ...['', 'Dice', 'Total', 'Away', 'Bonus', 'Final'].map((t) => h('th', {}, t)))),
       h('tbody', {}, row('You', 0), row('Opponent', 1)),
     ),
-    r.totals[0] !== r.scoredTotals[0] ? h('p', { class: 'muted' }, 'Fate Swap exchanged the totals.') : null,
+    r.totals[0] !== r.scoredTotals[0] ? h('p', { class: 'muted' }, 'Fate Swap: the two totals traded places before scoring.') : null,
     h('p', { class: 'muted' }, `Still face down: you had ${names(r.revealedFaceDown[0])}; opponent had ${names(r.revealedFaceDown[1])}.`),
   );
 }

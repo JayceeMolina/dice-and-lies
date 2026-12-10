@@ -695,6 +695,61 @@ describe('prediction cards', () => {
     expect(m.state.players[0].readBonus).toBe(0);
   });
 
+  it('Peek shows you one hidden die, and only that die', () => {
+    const m = setup();
+    setDice(m, 1, [6, 4, 2]);
+    const id = give(m, 0, 'Peek');
+    expect(m.viewFor(0).opponent.dice).toEqual([6, null, null]);
+    expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: id, params: { target: 0 } }))).toMatch(/hidden/i);
+    const events = must(m.dispatch({ type: 'play', player: 0, cardId: id, params: { target: 1 } }));
+    // Nothing in the public events says what was seen.
+    expect(JSON.stringify(events)).not.toMatch(/"value"|"guess"/);
+    expect(m.viewFor(0).opponent.dice).toEqual([6, 4, null]);
+    // The owner is not told, and the other die stays hidden.
+    expect(m.viewFor(1).me.dice).toEqual([6, 4, 2]);
+    expect(m.viewFor(1).opponent.dice).toEqual([null, null, null].map((_, i) => (i === m.state.players[0].visibleDie ? m.state.players[0].dice[i] : null)));
+  });
+
+  it('a peeked die goes unknown again once it changes', () => {
+    const m = setup();
+    setDice(m, 1, [6, 4, 2]);
+    const peek = give(m, 0, 'Peek');
+    must(m.dispatch({ type: 'play', player: 0, cardId: peek, params: { target: 1 } }));
+    expect(m.viewFor(0).opponent.dice[1]).toBe(4);
+    // The owner rerolls it with their free reroll.
+    m.state.active = 1;
+    must(m.dispatch({ type: 'reroll', player: 1, dice: [1] }));
+    expect(m.viewFor(0).opponent.dice[1]).toBeNull();
+  });
+
+  it('Peek is not an offensive card and cannot target a die you already know', () => {
+    const m = setup();
+    setDice(m, 1, [6, 4, 2]);
+    const id = give(m, 0, 'Peek');
+    m.state.players[1].faceDown.push({ card: { id: m.state.nextCardId++, name: 'Nullify' }, linkedDie: null });
+    must(m.dispatch({ type: 'play', player: 0, cardId: id, params: { target: 1 } }));
+    expect(m.state.phase).not.toBe('response');
+    m.state.active = 0;
+    const again = give(m, 0, 'Peek');
+    expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: again, params: { target: 1 } }))).toMatch(/already know/i);
+  });
+
+  it('a player is dealt Peek at most once per match', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const m = new Match({ seed });
+      const seen: [number, number] = [0, 0];
+      for (let round = 1; round <= 8; round++) {
+        for (const p of [0, 1] as const) {
+          seen[p] += m.state.players[p].hand.filter((c) => c.name === 'Peek').length;
+        }
+        m.state.phase = 'betweenRounds';
+        if (round < 8) must(m.dispatch({ type: 'nextRound' }));
+      }
+      expect(seen[0]).toBeLessThanOrEqual(1);
+      expect(seen[1]).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('Double Agent draws a card on a correct category and only works once', () => {
     const m = setup();
     const agent = give(m, 0, 'Double Agent');

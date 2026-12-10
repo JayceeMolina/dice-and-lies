@@ -4,6 +4,7 @@ import { Rng } from './rng';
 import type {
   Action,
   Card,
+  CardName,
   CardParams,
   DieRef,
   GameEvent,
@@ -31,6 +32,7 @@ function blankPlayer(): PlayerState {
     losses: 0,
     lockedAll: [],
     blind: [],
+    exposed: [],
     readBonus: 0,
     fortunes: [],
     jammed: false,
@@ -60,6 +62,8 @@ export class Match {
    */
   readonly publicLog: GameEvent[] = [];
   private rng: Rng;
+  /** Once-per-match cards each player has already been dealt. */
+  private readonly dealtOnce: [Set<CardName>, Set<CardName>] = [new Set(), new Set()];
   private readonly seed: number;
   private readonly replay: Action[] | null;
 
@@ -172,6 +176,7 @@ export class Match {
       pl.faceDown = [];
       pl.lockedAll = Array(cfg.dice).fill(false);
       pl.blind = Array(cfg.dice).fill(false);
+      pl.exposed = Array(cfg.dice).fill(false);
       pl.readBonus = 0;
       pl.fortunes = [];
       pl.jammed = false;
@@ -188,7 +193,9 @@ export class Match {
 
   private draw(player: PlayerId, count: number): void {
     for (let i = 0; i < count; i++) {
-      this.state.players[player].hand.push({ id: this.state.nextCardId++, name: drawCardName(this.rng) });
+      const name = drawCardName(this.rng, this.dealtOnce[player]);
+      if (CARD_DEFS[name].oncePerMatch) this.dealtOnce[player].add(name);
+      this.state.players[player].hand.push({ id: this.state.nextCardId++, name });
     }
   }
 
@@ -266,7 +273,10 @@ export class Match {
     }
 
     me.rerolled = true;
-    for (const d of dice) me.dice[d] = this.rng.int(1, DIE_SIDES);
+    for (const d of dice) {
+      me.dice[d] = this.rng.int(1, DIE_SIDES);
+      me.exposed[d] = false;
+    }
 
     // Rerolling hidden dice leaves no trace. Rerolling the die your opponent can see is public.
     const events: GameEvent[] = [];
@@ -528,6 +538,11 @@ export class Match {
         if (g === undefined || !Number.isInteger(g) || g < 1 || g > DIE_SIDES) return bad('Guess a value from 1 to 6.');
         return ok();
       }
+      case 'Peek': {
+        if (!validDie(target, opp.dice.length)) return bad("Choose one of your opponent's dice.");
+        if (target === opp.visibleDie || opp.exposed[target!]) return bad('You already know that die. Choose a hidden one.');
+        return ok();
+      }
       case 'Double Agent': {
         if (!params.category || !CATEGORIES.includes(params.category)) return bad('Name a card category.');
         return ok();
@@ -599,6 +614,8 @@ export class Match {
       [da[a.die], db[b.die]] = [db[b.die], da[a.die]];
       changed.push(a, b);
     }
+    // A die that changed is no longer the value anyone peeked at.
+    for (const ref of changed) s.players[ref.player].exposed[ref.die] = false;
     if (changed.length) events.push({ type: 'diceChanged', refs: changed });
 
     switch (card.name) {
@@ -613,6 +630,9 @@ export class Match {
         events.push({ type: 'readResult', player: actor, correct });
         break;
       }
+      case 'Peek':
+        opp.exposed[params.target!] = true;
+        break;
       case 'Double Agent':
         s.predictions.push({ owner: actor, category: params.category! });
         break;
@@ -747,7 +767,7 @@ export class Match {
         canReroll: !me.rerolled,
       },
       opponent: {
-        dice: opp.dice.map((v, i) => (i === opp.visibleDie ? v : null)),
+        dice: opp.dice.map((v, i) => (i === opp.visibleDie || opp.exposed[i] ? v : null)),
         visibleDie: opp.visibleDie,
         handSize: opp.hand.length,
         faceDownCount: opp.faceDown.length,
