@@ -115,13 +115,11 @@ export class Match {
     switch (action.type) {
       case 'play':
       case 'setFaceDown':
-      case 'flip':
       case 'reroll':
       case 'pass': {
         if (s.phase !== 'playing') return fail('You cannot take a turn action right now.');
         if (action.player !== s.active) return fail('It is not your turn.');
         if (action.type === 'play') return this.doPlay(action.player, action.cardId, action.params ?? {});
-        if (action.type === 'flip') return this.doFlip(action.player, action.cardId, action.params ?? {});
         if (action.type === 'setFaceDown') return this.doSetFaceDown(action.player, action.cardId, action.linkedDie);
         if (action.type === 'reroll') return this.doReroll(action.player, action.dice);
         return this.doPass(action.player);
@@ -312,35 +310,23 @@ export class Match {
     const built = this.build(player, card, params);
     if (!built.ok) return fail(built.error);
     me.hand.splice(idx, 1);
-    return this.commit(built.resolved, false);
-  }
-
-  private doFlip(player: PlayerId, cardId: number, params: CardParams): Result {
-    const me = this.state.players[player];
-    const idx = me.faceDown.findIndex((f) => f.card.id === cardId);
-    if (idx < 0) return fail('That card is not face down.');
-    const card = me.faceDown[idx].card;
-    if (CARD_DEFS[card.name].category === 'defense') return fail('Defenses can only be flipped in response to an attack.');
-
-    const built = this.build(player, card, params);
-    if (!built.ok) return fail(built.error);
-    me.faceDown.splice(idx, 1);
-    return this.commit(built.resolved, true);
+    return this.commit(built.resolved);
   }
 
   /**
-   * The card is committed: it costs an action and is revealed. If the opponent has any face-down
-   * card, play pauses for them, even when none of their cards can answer, so the pause itself
-   * tells the attacker nothing.
+   * The card is committed: it costs an action and is revealed. If it is an offensive card and the
+   * opponent has any face-down card, play pauses for them, even when none of their cards can
+   * answer, so the pause itself tells the attacker nothing. Other cards resolve at once and
+   * give the opponent nothing to react to.
    */
-  private commit(resolved: ResolvedCard, flipped: boolean): Result {
+  private commit(resolved: ResolvedCard): Result {
     const s = this.state;
     const { actor, card } = resolved;
-    const events: GameEvent[] = [{ type: 'cardPlayed', player: actor, card, flipped }];
+    const events: GameEvent[] = [{ type: 'cardPlayed', player: actor, card }];
     this.spendAction();
     this.onReveal(actor, card, events);
 
-    if (s.players[other(actor)].faceDown.length > 0) {
+    if (CARD_DEFS[card.name].offensive && s.players[other(actor)].faceDown.length > 0) {
       s.pending = { resolved, options: this.applicableDefenses(resolved) };
       s.phase = 'response';
       events.push({ type: 'responseRequired', defender: other(actor) });
@@ -759,9 +745,7 @@ export class Match {
       respond:
         pending && other(pending.resolved.actor) === player
           ? {
-              attackingCard: pending.resolved.card,
-              // The defender only learns which of their own dice are aimed at.
-              targets: this.planRefs(pending.resolved.plan).filter((r) => r.player === player),
+              // Nothing about the attack itself: not the card, not the dice it is aimed at.
               options: pending.options.map((id) => {
                 const f = me.faceDown.find((x) => x.card.id === id)!;
                 return { cardId: id, name: f.card.name, linkedDie: f.linkedDie };

@@ -243,7 +243,7 @@ describe('actions per turn', () => {
     expect(m.state.phase).not.toBe('playing');
   });
 
-  it('Overtime is free in the end, and Nullify can cancel it', () => {
+  it('Overtime is free in the end, and Nullify cannot answer it', () => {
     const m = atRound(3);
     const p = m.state.active;
     const ot = give(m, p, 'Overtime');
@@ -257,9 +257,12 @@ describe('actions per turn', () => {
     const ot2 = give(m2, p2, 'Overtime');
     const nul = give(m2, q2, 'Nullify');
     m2.state.players[q2].faceDown.push({ card: m2.state.players[q2].hand.pop()!, linkedDie: null });
-    must(m2.dispatch({ type: 'play', player: p2, cardId: ot2 }));
-    must(m2.dispatch({ type: 'respond', player: q2, use: nul }));
-    expect(m2.state.actionsLeft).toBe(1);
+    const events = must(m2.dispatch({ type: 'play', player: p2, cardId: ot2 }));
+    // Overtime is not an offensive card, so the opponent never gets a window to answer it.
+    expect(hasEvent(events, 'responseRequired')).toBe(false);
+    expect(m2.state.phase).toBe('playing');
+    expect(m2.state.actionsLeft).toBe(2);
+    expect(mustFail(m2.dispatch({ type: 'respond', player: q2, use: nul }))).toMatch(/nothing to respond/i);
   });
 
   it('Stall costs the opponent 1 action next turn (minimum 1) and only works with 2+ actions', () => {
@@ -404,14 +407,17 @@ describe('face-down cards', () => {
     expect(m.viewFor(0).me.faceDown[0].linkedDie).toBe(2);
   });
 
-  it('flips a non-defense card on a later turn', () => {
+  it('keeps a non-defense card face down as a decoy that never does anything', () => {
     const m = setup();
     const jam = give(m, 0, 'Jam');
     must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: jam }));
     must(m.dispatch({ type: 'pass', player: 1 }));
-    must(m.dispatch({ type: 'flip', player: 0, cardId: jam }));
-    expect(m.state.players[1].jammed).toBe(true);
-    expect(m.state.players[0].faceDown).toHaveLength(0);
+    // It left the hand and there is no way to flip it back, so it cannot be used.
+    expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: jam }))).toMatch(/not in your hand/i);
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    expect(m.state.phase).not.toBe('playing');
+    expect(m.state.players[1].jammed).toBe(false);
+    expect(m.state.lastResult?.revealedFaceDown[0].map((c) => c.name)).toEqual(['Jam']);
   });
 });
 
@@ -472,7 +478,7 @@ describe('defenses', () => {
     expect(hasEvent(events, 'responseRequired')).toBe(false);
   });
 
-  it('only tells the defender which of their own dice are aimed at', () => {
+  it('tells the defender only that an offensive card was played', () => {
     const m = setup();
     setDice(m, 0, [1, 2, 3]);
     setDice(m, 1, [4, 5, 6]);
@@ -481,10 +487,32 @@ describe('defenses', () => {
     m.state.players[1].faceDown.push({ card: m.state.players[1].hand.pop()!, linkedDie: 2 });
     expect(d).toBeGreaterThan(0);
     must(m.dispatch({ type: 'play', player: 0, cardId: swap, params: { die: 0, target: 2 } }));
-    expect(m.viewFor(1).respond?.targets).toEqual([{ player: 1, die: 2 }]);
+    const respond = m.viewFor(1).respond;
+    expect(respond).not.toBeNull();
+    expect(Object.keys(respond!)).toEqual(['options']);
+    // Neither the card nor the dice it is aimed at can be read from what the defender receives.
+    expect(JSON.stringify(m.viewFor(1))).not.toContain('Swap');
+    expect(JSON.stringify(m.viewFor(1).respond)).not.toMatch(/target|attack/i);
   });
 
-  it('Nullify cancels any card', () => {
+  it('does not open an answer window for cards that are not offensive', () => {
+    const m = setup();
+    const shield = give(m, 1, 'Dice Shield');
+    const nullify = give(m, 1, 'Nullify');
+    const rewind = give(m, 0, 'Rewind');
+    m.state.active = 1;
+    m.state.actionsLeft = 2;
+    must(m.dispatch({ type: 'setFaceDown', player: 1, cardId: shield, linkedDie: 0 }));
+    must(m.dispatch({ type: 'setFaceDown', player: 1, cardId: nullify }));
+    m.state.active = 0;
+    m.state.actionsLeft = 1;
+    const events = must(m.dispatch({ type: 'play', player: 0, cardId: rewind, params: { die: 0 } }));
+    expect(hasEvent(events, 'responseRequired')).toBe(false);
+    expect(m.state.phase).not.toBe('response');
+    expect(m.viewFor(0).waitingOnResponse).toBe(false);
+  });
+
+  it('Nullify cancels an offensive card', () => {
     const { m, d, a } = armed('Nullify', undefined, 'All In');
     must(m.dispatch({ type: 'play', player: 1, cardId: a }));
     expect(m.state.phase).toBe('response');
@@ -531,7 +559,6 @@ describe('defenses', () => {
       if (m.state.phase !== 'response' || !m.state.pending!.options.includes(shield)) continue;
 
       tested = true;
-      expect(m.viewFor(0).respond?.targets).toHaveLength(2);
       const events = must(m.dispatch({ type: 'respond', player: 0, use: shield }));
       expect(m.state.players[0].dice[0]).toBe(1);
       const changed = events.find((e) => e.type === 'diceChanged');
@@ -790,9 +817,6 @@ describe('random play', () => {
         if (roll < 0.3 || (me.hand.length === 0 && me.faceDown.length === 0)) return { type: 'pass', player: p };
         if (roll < 0.5 && me.hand.length) {
           return { type: 'setFaceDown', player: p, cardId: rng.pick(me.hand).id, linkedDie: rng.int(0, dieCount - 1) };
-        }
-        if (roll < 0.65 && me.faceDown.length) {
-          return { type: 'flip', player: p, cardId: rng.pick(me.faceDown).card.id, params };
         }
         if (me.hand.length) return { type: 'play', player: p, cardId: rng.pick(me.hand).id, params };
         return { type: 'pass', player: p };

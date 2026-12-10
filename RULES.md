@@ -23,8 +23,7 @@ Two players. Each round both roll dice and try to land closest to a random targe
 On your turn you have a number of **actions** (see the table). An action is one of:
 
 - **Play** a card face up.
-- **Set a card face down** (max 2 face-down cards; die-specific defenses must be linked to one of your dice).
-- **Flip** a face-down card (non-defenses only on your turn; defenses flip in response to an attack).
+- **Set a card face down** (max 2 face-down cards; die-specific defenses must be linked to one of your dice). Face-down cards are defenses or decoys, and cannot be used as attacks later.
 
 You may also **pass** at any time to end your turn early.
 
@@ -47,12 +46,14 @@ Every turn has **90 seconds** (all of its actions together) and the clock refres
 
 ## Responses
 
-When you play or flip a card and your opponent has **any** face-down card, play pauses so they can answer. The pause happens even if none of their face-down cards can answer, so the pause never tells you anything. Their defenses:
+When you play an **offensive card** and your opponent has **any** face-down card, play pauses so they can answer. The pause happens even if none of their face-down cards can answer, so the pause never tells you anything. Cards that are not offensive resolve at once: no pause, nothing for the opponent to react to.
+
+The defender is told only that an offensive card was played. They are never told which card it was or which dice it is aimed at. Their defenses:
 
 - **Dice Shield:** linked die: block one opposing card from changing it.
 - **Lockdown:** linked die: block the card, then nobody can change that die this round.
 - **Redirect:** linked die: move an effect aimed at it to another of your dice.
-- **Nullify:** cancel one card your opponent plays or flips.
+- **Nullify:** cancel one offensive card your opponent plays.
 
 A defender sees only their own dice as targets of an attack, never which of the attacker's dice are involved.
 
@@ -71,7 +72,7 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | Sabotage | Curse | Choose an opposing die. It is rerolled. |
 | Sabotage | Distortion | Reroll a hidden opposing die. Its owner cannot see the result until the reveal. |
 | Sabotage | Corruption | Reroll 2 random opposing dice. |
-| Sabotage | Jam | Your opponent cannot play or flip Manipulation cards on their next turn. |
+| Sabotage | Jam | Your opponent cannot play Manipulation cards on their next turn. |
 | Tempo | Overtime (rare) | Gain 1 extra action this turn (the card itself costs no action in the end). |
 | Tempo | Stall | Your opponent has 1 fewer action on their next turn (minimum 1). Only playable when turns have 2+ actions. |
 | High risk | All In | This round's loser counts 2 losses instead of 1. Does not stack. |
@@ -79,7 +80,9 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | High risk | Desperation | Reroll all your hidden dice. Your cards cannot change them afterward. |
 | High risk | Chaos (rare) | Reroll 1 random die from each player. |
 
-Any card can be set face down as a bluff and flipped later (defenses only flip in response).
+**Offensive cards** (they act on the opponent): Swap, Read, Curse, Distortion, Corruption, Jam, Stall, All In, Fate Swap and Chaos. These are the only cards that can be answered.
+
+**Face-down cards are defenses or decoys, nothing else.** Defenses can only be played face down and flip only to answer an offensive card. Any other card can be set face down as a decoy: it never does anything, and it is shown when the round ends. Cards a player plays face up from their hand take effect at once.
 
 ## Scoring and Fate Roulette
 

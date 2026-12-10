@@ -21,8 +21,9 @@ button.ghost { background: none; }
 .top { display: flex; align-items: baseline; gap: 1rem; padding: .9rem 1.25rem; border-bottom: 1px solid var(--line); }
 .top h1 { font-size: 1.6rem; }
 .round { margin: 0; color: var(--muted); flex: 1; }
+.top .ghost { white-space: nowrap; }
 
-.table { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 1.25rem; padding: 1.25rem; max-width: 84rem; margin: 0 auto; }
+.table { padding: 1.25rem; max-width: 64rem; margin: 0 auto; }
 .felt { display: grid; gap: 1rem; }
 .seat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.1rem; }
 .seat.mine { border-color: #6a5260; }
@@ -90,15 +91,25 @@ button.ghost { background: none; }
 .optdie { display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem; }
 .panel .btns { justify-content: flex-start; margin-top: .6rem; }
 
-.log { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1rem; align-self: start; position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
-.log h2 { font-size: 1.1rem; }
-.log ol { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .4rem; }
-.log li { font-size: .86rem; padding-bottom: .4rem; border-bottom: 1px solid #35262d; }
-.rules { margin-top: 1rem; color: var(--muted); font-size: .85rem; }
+/* Card guide: opened from the header, built from the engine's card list. */
+.guide { width: min(46rem, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--brass); border-radius: 14px; overflow: hidden; }
+.guide[open] { display: flex; flex-direction: column; }
+.guide::backdrop { background: rgba(10, 6, 8, .78); }
+.guide-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem 1.2rem; border-bottom: 1px solid var(--line); }
+.guide-head h2 { font-size: 1.3rem; }
+.guide-body { overflow-y: auto; padding: 1rem 1.2rem 1.4rem; }
+.guide-body > p { margin: 0 0 .8rem; max-width: 62ch; color: var(--muted); }
+.guide-cat { margin-top: 1.2rem; padding-left: .8rem; border-left: 5px solid var(--cat, var(--line)); }
+.guide-cat h3 { font-size: 1.1rem; color: var(--cat); }
+.guide-cat dl { margin: .4rem 0 0; display: grid; grid-template-columns: minmax(8.5rem, max-content) 1fr; gap: .45rem 1.1rem; align-items: baseline; }
+.guide-cat dt { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 700; }
+.guide-cat dd { margin: 0; font-size: .92rem; max-width: 60ch; }
+.tag { margin-left: .45rem; padding: .02rem .4rem; border: 1px solid var(--line); border-radius: 99px; font: 400 .7rem system-ui, sans-serif; color: var(--muted); white-space: nowrap; }
+.tag-off { border-color: var(--blood); color: #ff9aa2; }
 
-@media (max-width: 60rem) {
-  .table { grid-template-columns: 1fr; }
-  .log { position: static; max-height: 18rem; }
+@media (max-width: 40rem) {
+  .guide-cat dl { grid-template-columns: 1fr; gap: 0; }
+  .guide-cat dd { margin-bottom: .6rem; }
 }
 @media (max-width: 30rem) {
   .card { width: calc(50% - .3rem); }

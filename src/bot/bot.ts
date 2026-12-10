@@ -17,12 +17,6 @@ export interface BotOptions {
   bluff?: number;
 }
 
-interface Option {
-  card: Card;
-  /** True when the card is already face down, so using it is a flip. */
-  down: boolean;
-}
-
 /**
  * A simple opponent. It only ever sees a MatchView, the same information a
  * human player gets, so it cannot cheat. It estimates both totals, fixes its
@@ -60,17 +54,15 @@ export class Bot {
     const oppTotal = sum(opp.dice.map((d) => d ?? AVG));
     const oppDist = Math.abs(oppTotal - v.target);
 
-    const options: Option[] = [
-      ...me.hand.map((card) => ({ card, down: false })),
-      ...me.faceDown
-        .filter((f) => CARD_DEFS[f.card.name].category !== 'defense')
-        .map((f) => ({ card: f.card, down: true })),
-    ];
-    const find = (name: CardName): Option | undefined => options.find((o) => o.card.name === name);
-    const act = (o: Option, params: CardParams = {}): Action =>
-      o.down
-        ? { type: 'flip', player: this.player, cardId: o.card.id, params }
-        : { type: 'play', player: this.player, cardId: o.card.id, params };
+    // Face-down cards are only defenses or decoys, so the bot plays from its hand only.
+    const options: Card[] = [...me.hand];
+    const find = (name: CardName): Card | undefined => options.find((c) => c.name === name);
+    const act = (card: Card, params: CardParams = {}): Action => ({
+      type: 'play',
+      player: this.player,
+      cardId: card.id,
+      params,
+    });
 
     const free = indices(me.dice.length).filter(
       (i) => me.dice[i] !== null && !me.lockedAll[i] && !me.lockedOwner[i],
@@ -181,23 +173,24 @@ export class Bot {
     return { type: 'setFaceDown', player: this.player, cardId: card.id, linkedDie };
   }
 
-  /** Decide whether to flip a defense against the attack. */
+  /**
+   * Decide whether to flip a defense. Like a human, the bot only knows that an offensive card was
+   * played: not which card, not which dice. It also sees the same options a human would.
+   */
   private answer(v: MatchView): Action {
     const r = v.respond!;
     const hold = { type: 'respond' as const, player: this.player };
     const nullify = r.options.find((o) => o.name === 'Nullify');
     const onDie = r.options.filter((o) => o.name !== 'Nullify');
-    const heavy = r.attackingCard.name === 'All In' || r.attackingCard.name === 'Fate Swap';
 
-    if (nullify && (heavy || this.rng.next() < 0.5)) return { ...hold, use: nullify.cardId };
+    if (nullify && this.rng.next() < 0.6) return { ...hold, use: nullify.cardId };
 
     if (onDie.length > 0 && this.rng.next() < 0.85) {
       const pick = this.rng.pick(onDie);
       if (pick.name !== 'Redirect') return { ...hold, use: pick.cardId };
-      const aimed = new Set(r.targets.filter((t) => t.player === this.player).map((t) => t.die));
       const spots = indices(v.me.dice.length).filter((i) => i !== pick.linkedDie);
-      const calm = spots.filter((i) => !aimed.has(i) && !v.me.lockedAll[i]);
-      return { ...hold, use: pick.cardId, redirectTo: this.rng.pick(calm.length > 0 ? calm : spots) };
+      const open = spots.filter((i) => !v.me.lockedAll[i]);
+      return { ...hold, use: pick.cardId, redirectTo: this.rng.pick(open.length > 0 ? open : spots) };
     }
 
     if (nullify && this.rng.next() < 0.3) return { ...hold, use: nullify.cardId };

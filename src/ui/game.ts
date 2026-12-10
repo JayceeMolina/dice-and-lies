@@ -4,7 +4,7 @@ import { Match } from '../engine/match';
 import { Rng } from '../engine/rng';
 import { MatchTimer } from '../engine/timers';
 import type { Action, GameEvent, MatchView, PlayerId, Result } from '../engine/types';
-import { describeEvent } from './text';
+import { rouletteNotice } from './text';
 
 export const YOU: PlayerId = 0;
 export const BOT: PlayerId = 1;
@@ -12,7 +12,6 @@ export const BOT: PlayerId = 1;
 const BOT_MOVE_MS = 1000;
 /** The bot waits the same time whenever it has to answer, so the pause itself tells you nothing. */
 const BOT_ANSWER_MS = 2500;
-const LOG_LIMIT = 100;
 
 /**
  * Runs one match: you against the bot. The only clock is the engine's MatchTimer (90 seconds per
@@ -21,7 +20,6 @@ const LOG_LIMIT = 100;
  */
 export class Game {
   match!: Match;
-  log: string[] = [];
   /** Outcome of the last Fate Roulette spin, shown until the next round starts. */
   notice = '';
   /** Why your last action was refused, if it was. */
@@ -53,7 +51,6 @@ export class Game {
     this.bot = new Bot(BOT, new Rng(seed ^ 0x9e3779b9));
     this.clock = new MatchTimer(this.match, (result) => this.onClockTimeout(result));
     const s = this.match.state;
-    this.log = [];
     this.notice = '';
     this.error = '';
     this.absorb([{ type: 'roundStarted', round: s.round, target: s.target, first: s.firstPlayer }]);
@@ -75,12 +72,10 @@ export class Game {
 
   private absorb(events: GameEvent[]): void {
     for (const e of events) {
-      const text = describeEvent(e, YOU);
-      if (text) this.log.push(text);
       if (e.type === 'roundStarted') this.notice = '';
-      if (e.type === 'rouletteSpun' && text) this.notice = text;
+      const text = rouletteNotice(e, YOU);
+      if (text) this.notice = text;
     }
-    if (this.log.length > LOG_LIMIT) this.log.splice(0, this.log.length - LOG_LIMIT);
   }
 
   /** The turn clock ran out: the engine already passed the turn (or let the attack through). */

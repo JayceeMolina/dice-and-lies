@@ -157,7 +157,6 @@ export interface MatchState {
 export type Action =
   | { type: 'play'; player: PlayerId; cardId: number; params?: CardParams }
   | { type: 'setFaceDown'; player: PlayerId; cardId: number; linkedDie?: number }
-  | { type: 'flip'; player: PlayerId; cardId: number; params?: CardParams }
   /** Free reroll: once per round, on your turn, costs no action. */
   | { type: 'reroll'; player: PlayerId; dice: number[] }
   | { type: 'pass'; player: PlayerId }
@@ -175,7 +174,7 @@ export type GameEvent =
   | { type: 'roundStarted'; round: number; target: number; first: PlayerId }
   | { type: 'turnChanged'; player: PlayerId; actionsLeft: number }
   | { type: 'turnCapReached' }
-  | { type: 'cardPlayed'; player: PlayerId; card: Card; flipped: boolean }
+  | { type: 'cardPlayed'; player: PlayerId; card: Card }
   | { type: 'cardSetFaceDown'; player: PlayerId }
   | { type: 'passed'; player: PlayerId }
   | { type: 'responseRequired'; defender: PlayerId }
@@ -244,10 +243,11 @@ export interface MatchView {
   };
   /** True while someone has to answer an attack. Both players see the same pause. */
   waitingOnResponse: boolean;
-  /** Only filled in for the defender. `options` may be empty. */
+  /**
+   * Only filled in for the defender. All the defender learns is that an offensive card was played:
+   * never which card it was or which dice it is aimed at. `options` may be empty.
+   */
   respond: {
-    attackingCard: Card;
-    targets: DieRef[];
     options: Array<{ cardId: number; name: CardName; linkedDie: number | null }>;
   } | null;
   roulette: { player: PlayerId; chance: number; lossesAfter: number } | null;

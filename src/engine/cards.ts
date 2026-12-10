@@ -10,6 +10,11 @@ export interface CardDef {
   weight: number;
   /** Die-specific defenses must be linked to one of your dice when set. */
   needsLink: boolean;
+  /**
+   * Offensive cards act on the opponent. They are the only cards the opponent can answer with a
+   * face-down defense. Every other card resolves at once and tells the opponent nothing.
+   */
+  offensive: boolean;
   text: string;
 }
 
@@ -17,36 +22,37 @@ const def = (
   name: CardName,
   category: CardCategory,
   text: string,
-  opts: { weight?: number; needsLink?: boolean } = {},
+  opts: { weight?: number; needsLink?: boolean; offensive?: boolean } = {},
 ): CardDef => ({
   name,
   category,
   text,
   weight: opts.weight ?? 1,
   needsLink: opts.needsLink ?? false,
+  offensive: opts.offensive ?? false,
 });
 
 export const CARD_DEFS: Record<CardName, CardDef> = {
   'Loaded Dice': def('Loaded Dice', 'manipulation', 'Set one of your dice to any number.', { weight: 0.5 }),
   Rewind: def('Rewind', 'manipulation', 'Reroll one of your dice.'),
-  Swap: def('Swap', 'manipulation', "Exchange one of your dice with one of your opponent's."),
+  Swap: def('Swap', 'manipulation', "Exchange one of your dice with one of your opponent's.", { offensive: true }),
   'Dice Shield': def('Dice Shield', 'defense', 'Linked die: block one opposing card from changing it.', { needsLink: true }),
   Lockdown: def('Lockdown', 'defense', 'Linked die: block the card, then nobody can change that die this round.', { needsLink: true }),
   Redirect: def('Redirect', 'defense', 'Linked die: move an effect aimed at it to another of your dice.', { needsLink: true }),
-  Nullify: def('Nullify', 'defense', 'Cancel one card your opponent plays or flips.', { weight: 0.5 }),
-  Read: def('Read', 'prediction', 'Guess a hidden opposing die. If correct, reduce your distance by 2.'),
+  Nullify: def('Nullify', 'defense', 'Cancel one offensive card your opponent plays.', { weight: 0.5 }),
+  Read: def('Read', 'prediction', 'Guess a hidden opposing die. If correct, reduce your distance by 2.', { offensive: true }),
   'Double Agent': def('Double Agent', 'prediction', "Name the category of your opponent's next revealed card. If correct, draw 1 card."),
   Fortune: def('Fortune', 'prediction', "Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1."),
-  Curse: def('Curse', 'sabotage', 'Choose an opposing die. It is rerolled.'),
-  Distortion: def('Distortion', 'sabotage', 'Reroll a hidden opposing die. Its owner cannot see the result until the reveal.'),
-  Corruption: def('Corruption', 'sabotage', 'Reroll 2 random opposing dice.'),
-  Jam: def('Jam', 'sabotage', 'Your opponent cannot play or flip Manipulation cards on their next turn.'),
+  Curse: def('Curse', 'sabotage', 'Choose an opposing die. It is rerolled.', { offensive: true }),
+  Distortion: def('Distortion', 'sabotage', 'Reroll a hidden opposing die. Its owner cannot see the result until the reveal.', { offensive: true }),
+  Corruption: def('Corruption', 'sabotage', 'Reroll 2 random opposing dice.', { offensive: true }),
+  Jam: def('Jam', 'sabotage', 'Your opponent cannot play Manipulation cards on their next turn.', { offensive: true }),
   Overtime: def('Overtime', 'tempo', 'Gain 1 extra action this turn. The card itself costs no action in the end.', { weight: 0.5 }),
-  Stall: def('Stall', 'tempo', 'Your opponent has 1 fewer action on their next turn (minimum 1). Only works when turns have 2 or more actions.'),
-  'All In': def('All In', 'highrisk', "This round's loser counts 2 losses instead of 1. It does not stack."),
-  'Fate Swap': def('Fate Swap', 'highrisk', 'Exchange the two dice totals at scoring.', { weight: 0.5 }),
+  Stall: def('Stall', 'tempo', 'Your opponent has 1 fewer action on their next turn (minimum 1). Only works when turns have 2 or more actions.', { offensive: true }),
+  'All In': def('All In', 'highrisk', "This round's loser counts 2 losses instead of 1. It does not stack.", { offensive: true }),
+  'Fate Swap': def('Fate Swap', 'highrisk', 'Exchange the two dice totals at scoring.', { weight: 0.5, offensive: true }),
   Desperation: def('Desperation', 'highrisk', 'Reroll all your hidden dice. Your cards cannot change them afterward.'),
-  Chaos: def('Chaos', 'highrisk', 'Reroll 1 random die from each player.', { weight: 0.5 }),
+  Chaos: def('Chaos', 'highrisk', 'Reroll 1 random die from each player.', { weight: 0.5, offensive: true }),
 };
 
 export const CARD_NAMES = Object.keys(CARD_DEFS) as CardName[];

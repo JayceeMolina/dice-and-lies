@@ -4,6 +4,7 @@ import type { Action, Card, CardCategory, CardParams, MatchView, PlayerId } from
 import { CATEGORY_LABELS, inputsFor } from './cardInputs';
 import { h, type Child } from './dom';
 import { YOU, type Game } from './game';
+import { openGuide } from './guide';
 import { odds } from './text';
 
 /** What you have selected on screen. Lives only in the browser, never in the engine. */
@@ -56,13 +57,13 @@ export function render(root: HTMLElement, game: Game, ui: UiState, refresh: () =
       { class: 'top' },
       h('h1', {}, 'Dice & Lies'),
       h('p', { class: 'round' }, `Round ${v.round}, ${v.me.dice.length} dice each, ${v.actionsPerTurn} ${v.actionsPerTurn === 1 ? 'action' : 'actions'} per turn`),
+      h('button', { class: 'ghost', onclick: openGuide }, 'Card guide'),
       h('button', { class: 'ghost', onclick: ctx.newMatch }, 'New match'),
     ),
     h(
       'main',
       { class: 'table' },
       h('div', { class: 'felt' }, opponent(ctx), centre(ctx), mine(ctx)),
-      sidebar(game),
     ),
   );
 }
@@ -184,7 +185,11 @@ function mine(ctx: Ctx): HTMLElement {
               f.card,
               ui.selected?.cardId === f.card.id,
               () => choose(f.card.id, true),
-              f.linkedDie !== null ? `Guards die ${f.linkedDie + 1}` : undefined,
+              f.linkedDie !== null
+                ? `Guards die ${f.linkedDie + 1}`
+                : CARD_DEFS[f.card.name].category === 'defense'
+                  ? 'Answers any offensive card'
+                  : 'Decoy',
             ),
           ),
         )
@@ -300,7 +305,7 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
   };
   const parts: Child[] = [h('h3', {}, card.name), h('p', {}, def.text)];
 
-  for (const kind of inputsFor(card.name)) {
+  for (const kind of sel.down ? [] : inputsFor(card.name)) {
     switch (kind) {
       case 'die':
         parts.push(
@@ -368,13 +373,15 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
 
   const buttons: Child[] = [];
   if (sel.down) {
-    if (def.category === 'defense') {
-      parts.push(h('p', { class: 'muted' }, 'A face-down defense flips when an attack hits what it guards. You choose then.'));
-    } else {
-      buttons.push(
-        h('button', { class: 'primary', disabled: !ctx.myTurn, onclick: () => ctx.act({ type: 'flip', player: YOU, cardId: card.id, params }) }, 'Flip card'),
-      );
-    }
+    parts.push(
+      h(
+        'p',
+        { class: 'muted' },
+        def.category === 'defense'
+          ? 'This defense can answer an offensive card. When one is played against you, you choose whether to flip it.'
+          : 'A decoy. It stays face down, does nothing, and is shown when the round ends.',
+      ),
+    );
   } else {
     if (def.category !== 'defense') {
       buttons.push(
@@ -407,8 +414,6 @@ function timer(): HTMLElement {
 }
 
 function responseBody(ctx: Ctx, r: Respond): Child[] {
-  const hits = [...new Set(r.targets.filter((t) => t.player === YOU).map((t) => t.die + 1))].sort((a, b) => a - b);
-  const aimed = hits.length > 0 ? `, aimed at your die ${hits.join(' and ')}` : '';
   const buttons: Child[] = [];
   for (const o of r.options) {
     if (o.name === 'Redirect') {
@@ -425,12 +430,10 @@ function responseBody(ctx: Ctx, r: Respond): Child[] {
     }
   }
   buttons.push(h('button', { onclick: () => ctx.act({ type: 'respond', player: YOU }) }, 'Let it through'));
-  const question =
-    r.options.length > 0
-      ? 'Answer with a face-down card?'
-      : 'None of your face-down cards can answer this one.';
+  // The same words every time: you learn that an offensive card was played, and nothing else.
   return [
-    h('p', {}, `Opponent played ${r.attackingCard.name}${aimed}. ${question}`),
+    h('p', {}, 'Opponent played an offensive card.'),
+    h('p', { class: 'muted' }, 'Flip a defense that fits, or let it through.'),
     timer(),
     h('div', { class: 'btns' }, ...buttons),
   ];
@@ -459,7 +462,7 @@ function status(ctx: Ctx): HTMLElement {
         alert = true;
         body.push(...responseBody(ctx, v.respond));
       } else {
-        body.push(h('p', {}, 'Opponent may answer with a face-down card…'));
+        body.push(h('p', {}, 'Opponent is thinking…'));
       }
       break;
     case 'roulette':
@@ -526,21 +529,5 @@ function centre(ctx: Ctx): HTMLElement {
     h('div', { class: 'plate' }, h('span', {}, 'Closest wins'), h('strong', {}, ctx.v.target)),
     status(ctx),
     resultPanel(ctx),
-  );
-}
-
-function sidebar(game: Game): HTMLElement {
-  return h(
-    'aside',
-    { class: 'log' },
-    h('h2', {}, 'What happened'),
-    h('ol', {}, ...[...game.log].reverse().map((line) => h('li', {}, line))),
-    h(
-      'details',
-      { class: 'rules' },
-      h('summary', {}, 'How to play'),
-      h('p', {}, 'Each round, get your dice total as close to the target as you can. The closer player wins. The other player faces Fate Roulette, and the odds of elimination climb with every loss. A round loser draws 1 extra card next round.'),
-      h('p', {}, 'On your turn you have 1 to 3 actions, depending on the round. An action is playing a card, setting one face down (up to 2) or flipping one. You can pass any time. Once per round you can reroll any of your dice for free. Each turn has a 90 second clock, and each round has a turn limit. Defenses go face down and guard one of your dice. You see all your dice and one of theirs.'),
-    ),
   );
 }
