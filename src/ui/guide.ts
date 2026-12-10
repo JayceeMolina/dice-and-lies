@@ -1,18 +1,24 @@
 import { CARD_DEFS, CARD_NAMES, CATEGORIES } from '../engine/cards';
-import { MAX_FACE_DOWN } from '../engine/config';
 import { CATEGORY_LABELS } from './cardInputs';
 import { h } from './dom';
 
-let dialog: HTMLDialogElement | undefined;
+let panel: HTMLElement | undefined;
+
+/** Wide screens start with the guide open beside the board. Narrow ones start with it closed. */
+let open = typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 70rem)').matches;
+
+export const guideIsOpen = (): boolean => open;
 
 /**
- * The card guide. It is built from the engine's own card list, so the names and effects shown here
- * are always the real ones. It lives outside the main screen, so redraws never close it.
+ * The card guide. It is a panel docked on the right of the screen, so you can read it while you
+ * look at the board. It is built from the engine's own card list, so the names and effects shown
+ * here are always the real ones. It lives outside the main screen, so redraws never close it or
+ * reset its scroll position.
  */
-function build(): HTMLDialogElement {
-  const dlg = document.createElement('dialog');
-  dlg.className = 'guide';
-  dlg.setAttribute('aria-labelledby', 'guide-title');
+function build(): HTMLElement {
+  const aside = document.createElement('aside');
+  aside.className = 'guide';
+  aside.setAttribute('aria-labelledby', 'guide-title');
 
   const sections = CATEGORIES.map((category) => {
     const names = CARD_NAMES.filter((n) => CARD_DEFS[n].category === category);
@@ -40,12 +46,12 @@ function build(): HTMLDialogElement {
     );
   });
 
-  dlg.append(
+  aside.append(
     h(
       'div',
       { class: 'guide-head' },
       h('h2', { id: 'guide-title' }, 'Card guide'),
-      h('button', { class: 'ghost', onclick: () => dlg.close() }, 'Close'),
+      h('button', { class: 'ghost', onclick: toggleGuide }, 'Close'),
     ),
     h(
       'div',
@@ -58,26 +64,32 @@ function build(): HTMLDialogElement {
       h(
         'p',
         {},
-        `Face-down cards are defenses or decoys. You can have ${MAX_FACE_DOWN} at a time. Your opponent sees that you set one, never what it is or which die it guards. A defense flips only to answer an offensive card, and you choose when. Any other card stays face down as a decoy: it does nothing and is shown when the round ends.`,
+        'You can set as many cards face down as you like. They are defenses or decoys. Your opponent sees that you set one, never what it is or which die it guards. A defense flips only to answer an offensive card, and you choose when. Any other card stays face down as a decoy: it does nothing and is shown when the round ends.',
       ),
       h(
         'p',
         {},
-        'Offensive cards act on your opponent, and they are the only cards your opponent can answer. All other cards take effect at once and tell your opponent nothing. Defense cards can only be set face down.',
+        'Offensive cards act on your opponent, and they are the only cards your opponent can answer. Defense cards can only be set face down. Once a card has taken effect, its name appears in "On the table" for both players, but never the dice, numbers or guesses behind it.',
       ),
       ...sections,
     ),
   );
-
-  // A click on the dimmed area behind the card guide closes it.
-  dlg.addEventListener('click', (e) => {
-    if (e.target === dlg) dlg.close();
-  });
-  return dlg;
+  return aside;
 }
 
-export function openGuide(): void {
-  dialog ??= build();
-  if (!dialog.isConnected) document.body.append(dialog);
-  if (!dialog.open) dialog.showModal();
+function sync(): void {
+  panel ??= build();
+  if (!panel.isConnected) document.body.append(panel);
+  panel.hidden = !open;
+  document.body.classList.toggle('guide-open', open);
+}
+
+/** Puts the guide on the page. Call once at start-up. */
+export function mountGuide(): void {
+  sync();
+}
+
+export function toggleGuide(): void {
+  open = !open;
+  sync();
 }

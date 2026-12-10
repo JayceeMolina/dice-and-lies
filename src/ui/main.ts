@@ -1,4 +1,5 @@
 import { Game } from './game';
+import { mountGuide } from './guide';
 import { freshUi, render } from './view';
 
 const root = document.getElementById('app');
@@ -20,6 +21,7 @@ const draw = (): void => {
   tick();
 };
 
+mountGuide();
 const game = new Game(draw);
 window.setInterval(tick, 100);
 draw();

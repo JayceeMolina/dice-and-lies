@@ -69,10 +69,8 @@ export interface PlayerState {
   hand: Card[];
   faceDown: FaceDownCard[];
   losses: number;
-  /** Lockdown was flipped: nobody can change this die this round. */
+  /** Lockdown or Desperation: nobody can change this die for the rest of the round. */
   lockedAll: boolean[];
-  /** Desperation: the owner's cards cannot change this die. */
-  lockedOwner: boolean[];
   /** Distortion: the owner cannot see this die's value until the reveal. */
   blind: boolean[];
   readBonus: number;
@@ -175,6 +173,15 @@ export type GameEvent =
   | { type: 'turnChanged'; player: PlayerId; actionsLeft: number }
   | { type: 'turnCapReached' }
   | { type: 'cardPlayed'; player: PlayerId; card: Card }
+  /**
+   * A face-up card has taken effect. This is what the table shows both players: the card's name
+   * and whether a flipped defense answered it, never its dice, values, guesses or calls.
+   * Unlike `cardPlayed` it is only sent after any response, so an attack stays unnamed while the
+   * defender is still deciding.
+   */
+  | { type: 'cardResolved'; player: PlayerId; card: Card; answeredBy: Card | null }
+  /** The free reroll touched the die the opponent can see. Hidden rerolls send nothing. */
+  | { type: 'visibleRerolled'; player: PlayerId }
   | { type: 'cardSetFaceDown'; player: PlayerId }
   | { type: 'passed'; player: PlayerId }
   | { type: 'responseRequired'; defender: PlayerId }
@@ -225,7 +232,6 @@ export interface MatchView {
     faceDown: FaceDownCard[];
     losses: number;
     lockedAll: boolean[];
-    lockedOwner: boolean[];
     jammed: boolean;
     /** Your free reroll is still available this round. */
     canReroll: boolean;
@@ -238,7 +244,6 @@ export interface MatchView {
     faceDownCount: number;
     losses: number;
     lockedAll: boolean[];
-    lockedOwner: boolean[];
     jammed: boolean;
   };
   /** True while someone has to answer an attack. Both players see the same pause. */

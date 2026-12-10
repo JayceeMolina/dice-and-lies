@@ -1,8 +1,10 @@
 import { CARD_DEFS } from '../engine/cards';
-import { DIE_SIDES, MAX_FACE_DOWN } from '../engine/config';
+import { DIE_SIDES } from '../engine/config';
 import type { Rng } from '../engine/rng';
 import type { Action, Card, CardCategory, CardName, CardParams, MatchView, PlayerId } from '../engine/types';
 
+/** A bot habit, not a rule: players may set any number of cards face down. */
+const BOT_MAX_FACE_DOWN = 2;
 const AVG = (DIE_SIDES + 1) / 2;
 /** Guesses for Double Agent, weighted toward the categories that show up most. */
 const CATEGORY_GUESSES: CardCategory[] = [
@@ -65,7 +67,7 @@ export class Bot {
     });
 
     const free = indices(me.dice.length).filter(
-      (i) => me.dice[i] !== null && !me.lockedAll[i] && !me.lockedOwner[i],
+      (i) => me.dice[i] !== null && !me.lockedAll[i],
     );
     const hidden = indices(opp.dice.length).filter((i) => i !== opp.visibleDie);
     const hiddenOpen = hidden.filter((i) => !opp.lockedAll[i]);
@@ -114,7 +116,7 @@ export class Bot {
 
     // 3. Set a defense face down.
     const defense = me.hand.find((c) => CARD_DEFS[c.name].category === 'defense');
-    if (defense && me.faceDown.length < MAX_FACE_DOWN && chance(0.75)) return this.setDown(defense, v);
+    if (defense && me.faceDown.length < BOT_MAX_FACE_DOWN && chance(0.75)) return this.setDown(defense, v);
 
     // 4. High-risk cards, only when the odds look right.
     const fateSwap = find('Fate Swap');
@@ -156,7 +158,7 @@ export class Bot {
     if (stall && v.actionsPerTurn >= 2 && chance(0.4)) return act(stall);
 
     // 7. Sometimes set a random card face down as a bluff.
-    if (me.faceDown.length < MAX_FACE_DOWN && me.hand.length > 0 && chance(this.bluff)) {
+    if (me.faceDown.length < BOT_MAX_FACE_DOWN && me.hand.length > 0 && chance(this.bluff)) {
       return this.setDown(rng.pick(me.hand), v);
     }
 

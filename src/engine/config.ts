@@ -1,6 +1,5 @@
 /** One clock per turn. It refreshes at the start of every turn. */
 export const TURN_TIME_MS = 90_000;
-export const MAX_FACE_DOWN = 2;
 export const DIE_SIDES = 6;
 
 export interface RoundConfig {

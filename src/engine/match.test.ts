@@ -369,7 +369,7 @@ describe('Fate Roulette', () => {
 // ------------------------------------------------------------- face-down
 
 describe('face-down cards', () => {
-  it('allows only two and forbids playing defenses face up', () => {
+  it('has no limit on face-down cards and forbids playing defenses face up', () => {
     const m = setup();
     const a = give(m, 0, 'Rewind');
     const b = give(m, 0, 'Curse');
@@ -382,7 +382,11 @@ describe('face-down cards', () => {
     must(m.dispatch({ type: 'pass', player: 1 }));
     must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: b }));
     must(m.dispatch({ type: 'pass', player: 1 }));
-    expect(mustFail(m.dispatch({ type: 'setFaceDown', player: 0, cardId: c }))).toMatch(/only have 2/i);
+    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: c }));
+    must(m.dispatch({ type: 'pass', player: 1 }));
+    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: shield, linkedDie: 0 }));
+    expect(m.state.players[0].faceDown).toHaveLength(4);
+    expect(m.viewFor(1).opponent.faceDownCount).toBe(4);
   });
 
   it('needs a linked die for die-specific defenses only', () => {
@@ -602,21 +606,26 @@ describe('manipulation cards', () => {
     must(m.dispatch({ type: 'play', player: 1, cardId: rewind, params: { die: 0 } }));
   });
 
-  it('Desperation rerolls hidden dice and locks them for the owner only', () => {
+  it('Desperation rerolls hidden dice and locks them against every effect', () => {
     const m = setup();
+    setDice(m, 0, [3, 3, 3]);
     const des = give(m, 0, 'Desperation');
     const rewind = give(m, 0, 'Rewind');
-    const filler = give(m, 0, 'Jam');
+    const free = give(m, 0, 'Jam');
     const curse = give(m, 1, 'Curse');
+    const swap = give(m, 1, 'Swap');
     must(m.dispatch({ type: 'play', player: 0, cardId: des }));
-    expect(m.state.players[0].lockedOwner).toEqual([false, true, true]);
+    expect(m.state.players[0].lockedAll).toEqual([false, true, true]);
     must(m.dispatch({ type: 'pass', player: 1 }));
+    // Your own cards cannot change them, and neither can the free reroll.
     expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: rewind, params: { die: 1 } }))).toMatch(/locked/i);
-    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: filler }));
-    // The opponent's cards can still change those dice (they get a pause to answer first).
-    must(m.dispatch({ type: 'play', player: 1, cardId: curse, params: { target: 1 } }));
-    const events = must(m.dispatch({ type: 'respond', player: 0 }));
-    expect(hasEvent(events, 'diceChanged')).toBe(true);
+    expect(mustFail(m.dispatch({ type: 'reroll', player: 0, dice: [2] }))).toMatch(/locked/i);
+    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: free }));
+    // The opponent's cards cannot change them either.
+    expect(mustFail(m.dispatch({ type: 'play', player: 1, cardId: curse, params: { target: 1 } }))).toMatch(/locked/i);
+    expect(mustFail(m.dispatch({ type: 'play', player: 1, cardId: swap, params: { die: 0, target: 2 } }))).toMatch(/locked/i);
+    // The visible die is not locked.
+    expect(m.state.players[0].lockedAll[0]).toBe(false);
   });
 });
 
@@ -842,7 +851,6 @@ describe('random play', () => {
         if (!result.ok) throw new Error(`Seed ${seed}: ${result.error} after ${JSON.stringify(action)}`);
 
         for (const p of m.state.players) {
-          expect(p.faceDown.length).toBeLessThanOrEqual(2);
           expect(p.dice.every((d) => Number.isInteger(d) && d >= 1 && d <= 6)).toBe(true);
         }
         expect(m.state.turnsTaken[0]).toBeLessThanOrEqual(roundConfig(m.state.round).turnCap);
@@ -850,5 +858,50 @@ describe('random play', () => {
       }
       expect(m.state.winner).not.toBeNull();
     }
+  });
+});
+
+// ------------------------------------------------------- what the table shows
+
+describe('cardResolved (the public "card used" event)', () => {
+  it('names a card that resolves at once, with no params in it', () => {
+    const m = setup();
+    const rewind = give(m, 0, 'Rewind');
+    const events = must(m.dispatch({ type: 'play', player: 0, cardId: rewind, params: { die: 1 } }));
+    const done = events.find((e) => e.type === 'cardResolved');
+    expect(done).toEqual({ type: 'cardResolved', player: 0, card: { id: rewind, name: 'Rewind' }, answeredBy: null });
+  });
+
+  it('stays silent about an attack until its target has answered', () => {
+    const m = setup();
+    const curse = give(m, 0, 'Curse');
+    const filler = give(m, 1, 'Jam');
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    must(m.dispatch({ type: 'setFaceDown', player: 1, cardId: filler }));
+    const played = must(m.dispatch({ type: 'play', player: 0, cardId: curse, params: { target: 1 } }));
+    expect(hasEvent(played, 'cardResolved')).toBe(false);
+    const answered = must(m.dispatch({ type: 'respond', player: 1 }));
+    expect(answered.find((e) => e.type === 'cardResolved')).toMatchObject({ card: { name: 'Curse' }, answeredBy: null });
+  });
+
+  it('says which defense answered it', () => {
+    const m = setup();
+    const nullify = give(m, 1, 'Nullify');
+    const curse = give(m, 0, 'Curse');
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    must(m.dispatch({ type: 'setFaceDown', player: 1, cardId: nullify }));
+    must(m.dispatch({ type: 'play', player: 0, cardId: curse, params: { target: 1 } }));
+    const events = must(m.dispatch({ type: 'respond', player: 1, use: nullify }));
+    expect(events.find((e) => e.type === 'cardResolved')).toMatchObject({
+      card: { name: 'Curse' },
+      answeredBy: { name: 'Nullify' },
+    });
+  });
+
+  it('does not report a free reroll of hidden dice, but reports the visible die', () => {
+    const m = setup();
+    expect(must(m.dispatch({ type: 'reroll', player: 0, dice: [1] }))).toEqual([]);
+    const m2 = setup();
+    expect(hasEvent(must(m2.dispatch({ type: 'reroll', player: 0, dice: [0] })), 'visibleRerolled')).toBe(true);
   });
 });

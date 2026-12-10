@@ -1,11 +1,11 @@
 import { CARD_DEFS } from '../engine/cards';
-import { MAX_FACE_DOWN, lossesToChance } from '../engine/config';
-import type { Action, Card, CardCategory, CardParams, MatchView, PlayerId } from '../engine/types';
+import { lossesToChance } from '../engine/config';
+import type { Action, Card, CardCategory, CardName, CardParams, MatchView, PlayerId } from '../engine/types';
 import { CATEGORY_LABELS, inputsFor } from './cardInputs';
 import { h, type Child } from './dom';
 import { YOU, type Game } from './game';
-import { openGuide } from './guide';
-import { odds } from './text';
+import { guideIsOpen, toggleGuide } from './guide';
+import { odds, type FeedEntry } from './text';
 
 /** What you have selected on screen. Lives only in the browser, never in the engine. */
 export interface UiState {
@@ -14,9 +14,11 @@ export interface UiState {
   link: number | null;
   /** Dice ticked for the free reroll, or null while that panel is closed. */
   rerolling: number[] | null;
+  /** Newest "On the table" entry already drawn, so only a new one is highlighted. */
+  seenFeed: number;
 }
 
-export const freshUi = (): UiState => ({ selected: null, params: {}, link: null, rerolling: null });
+export const freshUi = (): UiState => ({ selected: null, params: {}, link: null, rerolling: null, seenFeed: 0 });
 
 interface Ctx {
   game: Game;
@@ -41,7 +43,7 @@ export function render(root: HTMLElement, game: Game, ui: UiState, refresh: () =
     refresh,
     act: (action) => {
       const result = game.act(action);
-      if (result.ok) Object.assign(ui, freshUi());
+      if (result.ok) Object.assign(ui, freshUi(), { seenFeed: ui.seenFeed });
       refresh();
     },
     newMatch: () => {
@@ -57,7 +59,11 @@ export function render(root: HTMLElement, game: Game, ui: UiState, refresh: () =
       { class: 'top' },
       h('h1', {}, 'Dice & Lies'),
       h('p', { class: 'round' }, `Round ${v.round}, ${v.me.dice.length} dice each, ${v.actionsPerTurn} ${v.actionsPerTurn === 1 ? 'action' : 'actions'} per turn`),
-      h('button', { class: 'ghost', onclick: openGuide }, 'Card guide'),
+      h(
+        'button',
+        { class: 'ghost', onclick: () => { toggleGuide(); refresh(); } },
+        guideIsOpen() ? 'Hide card guide' : 'Card guide',
+      ),
       h('button', { class: 'ghost', onclick: ctx.newMatch }, 'New match'),
     ),
     h(
@@ -83,7 +89,6 @@ function seatNotes(seat: Seat, i: number, mineSeat: boolean, blind: boolean): st
   if (i === seat.visibleDie) notes.push(mineSeat ? 'opponent sees this' : 'you see this');
   if (blind) notes.push('hidden by Distortion');
   if (seat.lockedAll[i]) notes.push('locked');
-  else if (seat.lockedOwner[i]) notes.push(mineSeat ? 'your cards cannot change it' : 'locked for them');
   return notes;
 }
 
@@ -131,9 +136,10 @@ function seatHead(name: string, losses: number, jammed: boolean): HTMLElement {
 function opponent(ctx: Ctx): HTMLElement {
   const o = ctx.v.opponent;
   const backs = Array.from({ length: o.handSize }, () => h('span', { class: 'back' }));
-  const slots = Array.from({ length: MAX_FACE_DOWN }, (_, i) =>
-    h('span', { class: i < o.faceDownCount ? 'fd filled' : 'fd' }, i < o.faceDownCount ? 'Face down' : 'Empty'),
-  );
+  const slots =
+    o.faceDownCount > 0
+      ? Array.from({ length: o.faceDownCount }, () => h('span', { class: 'fd filled' }, 'Face down'))
+      : [h('span', { class: 'fd' }, 'No face-down cards')];
   return h(
     'section',
     { class: 'seat' },
@@ -223,7 +229,7 @@ function rerollBox(ctx: Ctx): HTMLElement | null {
     );
   }
 
-  const open = v.me.dice.map((_, i) => i).filter((i) => !v.me.lockedAll[i] && !v.me.lockedOwner[i]);
+  const open = v.me.dice.map((_, i) => i).filter((i) => !v.me.lockedAll[i]);
   const toggle = (i: number) => {
     ui.rerolling = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i].sort((a, b) => a - b);
     ctx.refresh();
@@ -309,7 +315,7 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
     switch (kind) {
       case 'die':
         parts.push(
-          picker('Your die', dieOpts(v.me.dice, (i) => v.me.lockedAll[i] || v.me.lockedOwner[i]), params.die, (x) =>
+          picker('Your die', dieOpts(v.me.dice, (i) => v.me.lockedAll[i]), params.die, (x) =>
             set({ die: x as number }),
           ),
         );
@@ -392,7 +398,7 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
       h(
         'button',
         {
-          disabled: !ctx.myTurn || v.me.faceDown.length >= MAX_FACE_DOWN,
+          disabled: !ctx.myTurn,
           onclick: () => ctx.act({ type: 'setFaceDown', player: YOU, cardId: card.id, linkedDie: ui.link ?? undefined }),
         },
         'Set face down',
@@ -527,7 +533,61 @@ function centre(ctx: Ctx): HTMLElement {
     'section',
     { class: 'centre' },
     h('div', { class: 'plate' }, h('span', {}, 'Closest wins'), h('strong', {}, ctx.v.target)),
+    table(ctx),
     status(ctx),
     resultPanel(ctx),
+  );
+}
+
+// ------------------------------------------------------------- on the table
+
+const ANSWER_WORDS: Partial<Record<CardName, string>> = { Nullify: 'Cancelled by', Redirect: 'Redirected by' };
+
+function feedLine(e: FeedEntry, big: boolean, fresh: boolean): HTMLElement {
+  const mineEntry = e.player === YOU;
+  const who = mineEntry ? 'You' : 'Opponent';
+  const base = `entry ${mineEntry ? 'by-me' : 'by-them'}${big ? ' big-entry' : ''}${fresh ? ' fresh' : ''}`;
+  const reroll = mineEntry ? 'rerolled the die your opponent can see.' : 'rerolled the die you can see.';
+
+  switch (e.kind) {
+    case 'card': {
+      const def = CARD_DEFS[e.card!];
+      return h(
+        'li',
+        { class: `${base} ${def.category}`, title: `${e.card}: ${def.text}` },
+        h('span', { class: 'who' }, `${who} played`),
+        h('b', {}, e.card),
+        h('span', { class: 'cat' }, CATEGORY_LABELS[def.category]),
+        e.answeredBy ? h('em', {}, `${ANSWER_WORDS[e.answeredBy] ?? 'Blocked by'} ${e.answeredBy}`) : null,
+      );
+    }
+    case 'faceDown':
+      return h('li', { class: base }, h('span', { class: 'back' }), h('span', {}, `${who} set a card face down.`));
+    case 'pass':
+      return h('li', { class: base }, h('span', {}, `${who} passed.`));
+    case 'reroll':
+      return h('li', { class: base }, h('span', {}, `${who} ${reroll}`));
+    case 'draw':
+      return h('li', { class: base }, h('span', {}, `${who === 'You' ? 'Your' : "Opponent's"} Double Agent guessed right: 1 card drawn.`));
+  }
+}
+
+/**
+ * Shows what just happened, newest first, so nobody loses track. Everything on it is already public:
+ * card names appear only after a card has taken effect, and never with dice, values or guesses.
+ */
+function table(ctx: Ctx): HTMLElement {
+  const { game, ui } = ctx;
+  const entries = game.feed.slice(-8).reverse();
+  const newest = game.feed.length > 0 ? game.feed[game.feed.length - 1].id : 0;
+  const animate = newest > ui.seenFeed;
+  ui.seenFeed = newest;
+  return h(
+    'section',
+    { class: 'feed', label: 'On the table', live: true },
+    h('h3', {}, 'On the table'),
+    entries.length === 0
+      ? h('p', { class: 'muted' }, 'Nothing played yet this round.')
+      : h('ol', {}, ...entries.map((e, i) => feedLine(e, i === 0, animate && i === 0))),
   );
 }

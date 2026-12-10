@@ -51,7 +51,7 @@ export const CARD_DEFS: Record<CardName, CardDef> = {
   Stall: def('Stall', 'tempo', 'Your opponent has 1 fewer action on their next turn (minimum 1). Only works when turns have 2 or more actions.', { offensive: true }),
   'All In': def('All In', 'highrisk', "This round's loser counts 2 losses instead of 1. It does not stack.", { offensive: true }),
   'Fate Swap': def('Fate Swap', 'highrisk', 'Exchange the two dice totals at scoring.', { weight: 0.5, offensive: true }),
-  Desperation: def('Desperation', 'highrisk', 'Reroll all your hidden dice. Your cards cannot change them afterward.'),
+  Desperation: def('Desperation', 'highrisk', 'Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round.'),
   Chaos: def('Chaos', 'highrisk', 'Reroll 1 random die from each player.', { weight: 0.5, offensive: true }),
 };
 

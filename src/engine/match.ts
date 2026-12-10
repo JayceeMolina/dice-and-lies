@@ -1,5 +1,5 @@
 import { CARD_DEFS, CATEGORIES, drawCardName } from './cards';
-import { DIE_SIDES, MAX_FACE_DOWN, lossesToChance, roundConfig } from './config';
+import { DIE_SIDES, lossesToChance, roundConfig } from './config';
 import { Rng } from './rng';
 import type {
   Action,
@@ -30,7 +30,6 @@ function blankPlayer(): PlayerState {
     faceDown: [],
     losses: 0,
     lockedAll: [],
-    lockedOwner: [],
     blind: [],
     readBonus: 0,
     fortunes: [],
@@ -170,7 +169,6 @@ export class Match {
       pl.hand = [];
       pl.faceDown = [];
       pl.lockedAll = Array(cfg.dice).fill(false);
-      pl.lockedOwner = Array(cfg.dice).fill(false);
       pl.blind = Array(cfg.dice).fill(false);
       pl.readBonus = 0;
       pl.fortunes = [];
@@ -262,7 +260,7 @@ export class Match {
     if (new Set(dice).size !== dice.length) return fail('Choose each die only once.');
     for (const d of dice) {
       if (!Number.isInteger(d) || d < 0 || d >= me.dice.length) return fail('That die does not exist.');
-      if (me.lockedAll[d] || me.lockedOwner[d]) return fail('That die is locked.');
+      if (me.lockedAll[d]) return fail('That die is locked.');
     }
 
     me.rerolled = true;
@@ -273,6 +271,7 @@ export class Match {
     if (dice.includes(me.visibleDie)) {
       s.passes = 0;
       events.push({ type: 'diceChanged', refs: [{ player, die: me.visibleDie }] });
+      events.push({ type: 'visibleRerolled', player });
     }
     return { ok: true, events };
   }
@@ -281,7 +280,6 @@ export class Match {
     const me = this.state.players[player];
     const idx = me.hand.findIndex((c) => c.id === cardId);
     if (idx < 0) return fail('That card is not in your hand.');
-    if (me.faceDown.length >= MAX_FACE_DOWN) return fail(`You can only have ${MAX_FACE_DOWN} face-down cards.`);
 
     const card = me.hand[idx];
     let link: number | null = null;
@@ -334,6 +332,7 @@ export class Match {
     }
 
     this.resolve(resolved, events);
+    events.push({ type: 'cardResolved', player: actor, card, answeredBy: null });
     this.finishAction(actor, events);
     return { ok: true, events };
   }
@@ -351,6 +350,7 @@ export class Match {
       events.push({ type: 'defenseHeld', player: defender });
       s.pending = null;
       this.resolve(resolved, events);
+      events.push({ type: 'cardResolved', player: actor, card: resolved.card, answeredBy: null });
       this.finishAction(actor, events, passTurn);
       return { ok: true, events };
     }
@@ -377,6 +377,7 @@ export class Match {
 
     if (fd.card.name === 'Nullify') {
       events.push({ type: 'cardCancelled', card: resolved.card });
+      events.push({ type: 'cardResolved', player: actor, card: resolved.card, answeredBy: fd.card });
       this.finishAction(actor, events, passTurn);
       return { ok: true, events };
     }
@@ -405,6 +406,7 @@ export class Match {
     }
 
     this.resolve(resolved, events);
+    events.push({ type: 'cardResolved', player: actor, card: resolved.card, answeredBy: fd.card });
     this.finishAction(actor, events, passTurn);
     return { ok: true, events };
   }
@@ -444,7 +446,7 @@ export class Match {
       d !== undefined && Number.isInteger(d) && d >= 0 && d < count;
     const myDie = params.die;
     const target = params.target;
-    const canChangeOwn = (d: number) => !me.lockedAll[d] && !me.lockedOwner[d];
+    const canChangeOwn = (d: number) => !me.lockedAll[d];
 
     switch (card.name) {
       case 'Loaded Dice': {
@@ -551,11 +553,8 @@ export class Match {
 
   // ------------------------------------------------------------ card effects
 
-  private canChange(actor: PlayerId, ref: DieRef): boolean {
-    const t = this.state.players[ref.player];
-    if (t.lockedAll[ref.die]) return false;
-    if (ref.player === actor && t.lockedOwner[ref.die]) return false;
-    return true;
+  private canChange(ref: DieRef): boolean {
+    return !this.state.players[ref.player].lockedAll[ref.die];
   }
 
   private resolve(resolved: ResolvedCard, events: GameEvent[]): void {
@@ -566,17 +565,17 @@ export class Match {
 
     const changed: DieRef[] = [];
     for (const ref of plan.rerolls) {
-      if (!this.canChange(actor, ref)) continue;
+      if (!this.canChange(ref)) continue;
       s.players[ref.player].dice[ref.die] = this.rng.int(1, DIE_SIDES);
       if (card.name === 'Distortion') s.players[ref.player].blind[ref.die] = true;
       changed.push(ref);
     }
     for (const { ref, value } of plan.sets) {
-      if (!this.canChange(actor, ref)) continue;
+      if (!this.canChange(ref)) continue;
       s.players[ref.player].dice[ref.die] = value;
       changed.push(ref);
     }
-    if (plan.swap && this.canChange(actor, plan.swap.a) && this.canChange(actor, plan.swap.b)) {
+    if (plan.swap && this.canChange(plan.swap.a) && this.canChange(plan.swap.b)) {
       const { a, b } = plan.swap;
       const da = s.players[a.player].dice;
       const db = s.players[b.player].dice;
@@ -588,7 +587,7 @@ export class Match {
     switch (card.name) {
       case 'Desperation':
         me.dice.forEach((_, i) => {
-          if (i !== me.visibleDie) me.lockedOwner[i] = true;
+          if (i !== me.visibleDie) me.lockedAll[i] = true;
         });
         break;
       case 'Read': {
@@ -727,7 +726,6 @@ export class Match {
         faceDown: me.faceDown.map((f) => ({ ...f })),
         losses: me.losses,
         lockedAll: [...me.lockedAll],
-        lockedOwner: [...me.lockedOwner],
         jammed: me.jammed,
         canReroll: !me.rerolled,
       },
@@ -738,7 +736,6 @@ export class Match {
         faceDownCount: opp.faceDown.length,
         losses: opp.losses,
         lockedAll: [...opp.lockedAll],
-        lockedOwner: [...opp.lockedOwner],
         jammed: opp.jammed,
       },
       waitingOnResponse: pending !== null,

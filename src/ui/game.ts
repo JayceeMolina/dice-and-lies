@@ -4,7 +4,7 @@ import { Match } from '../engine/match';
 import { Rng } from '../engine/rng';
 import { MatchTimer } from '../engine/timers';
 import type { Action, GameEvent, MatchView, PlayerId, Result } from '../engine/types';
-import { rouletteNotice } from './text';
+import { feedItem, rouletteNotice, type FeedEntry, type FeedItem } from './text';
 
 export const YOU: PlayerId = 0;
 export const BOT: PlayerId = 1;
@@ -24,6 +24,11 @@ export class Game {
   notice = '';
   /** Why your last action was refused, if it was. */
   error = '';
+  /** "On the table": what both players may know has happened this round, oldest first. */
+  feed: FeedEntry[] = [];
+  private feedId = 0;
+  /** Double Agent draws wait here until the card that triggered them has taken effect. */
+  private heldDraws: FeedItem[] = [];
   /** Length of the turn clock in ms (for the timer bar). */
   readonly span = TURN_TIME_MS;
   private bot!: Bot;
@@ -53,6 +58,9 @@ export class Game {
     const s = this.match.state;
     this.notice = '';
     this.error = '';
+    this.feed = [];
+    this.feedId = 0;
+    this.heldDraws = [];
     this.absorb([{ type: 'roundStarted', round: s.round, target: s.target, first: s.firstPlayer }]);
     this.schedule();
   }
@@ -72,10 +80,32 @@ export class Game {
 
   private absorb(events: GameEvent[]): void {
     for (const e of events) {
-      if (e.type === 'roundStarted') this.notice = '';
+      if (e.type === 'roundStarted') {
+        this.notice = '';
+        this.feed = [];
+        this.heldDraws = [];
+      }
       const text = rouletteNotice(e, YOU);
       if (text) this.notice = text;
+
+      const item = feedItem(e);
+      if (!item) continue;
+      if (item.kind === 'draw') {
+        // Saying so now could name an attack that its target has not answered yet.
+        this.heldDraws.push(item);
+        continue;
+      }
+      this.addToFeed(item);
+      if (item.kind === 'card') {
+        for (const draw of this.heldDraws) this.addToFeed(draw);
+        this.heldDraws = [];
+      }
     }
+  }
+
+  private addToFeed(item: FeedItem): void {
+    this.feed.push({ ...item, id: ++this.feedId });
+    if (this.feed.length > 40) this.feed.shift();
   }
 
   /** The turn clock ran out: the engine already passed the turn (or let the attack through). */

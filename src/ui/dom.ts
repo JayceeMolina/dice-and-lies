@@ -6,6 +6,8 @@ export interface Props {
   title?: string;
   /** Accessible name, for things that show no text. */
   label?: string;
+  /** Screen readers announce changes inside this element. */
+  live?: boolean;
   disabled?: boolean;
   onclick?: () => void;
 }
@@ -21,6 +23,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   if (props.id) el.id = props.id;
   if (props.title) el.title = props.title;
   if (props.label) el.setAttribute('aria-label', props.label);
+  if (props.live) el.setAttribute('aria-live', 'polite');
   if (props.disabled) el.setAttribute('disabled', '');
   if (props.onclick) el.addEventListener('click', props.onclick);
   for (const kid of kids) {
