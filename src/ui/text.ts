@@ -14,6 +14,8 @@ export function describeEvent(e: GameEvent, you: PlayerId): string | null {
   switch (e.type) {
     case 'roundStarted':
       return `Round ${e.round} begins. Target ${e.target}. ${e.first === you ? 'You go' : 'Opponent goes'} first.`;
+    case 'turnCapReached':
+      return 'Turn limit reached. The round ends.';
     case 'cardPlayed':
       return `${who(e.player)} ${e.flipped ? 'flipped' : 'played'} ${e.card.name}.`;
     case 'cardSetFaceDown':

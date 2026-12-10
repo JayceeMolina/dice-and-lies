@@ -1,7 +1,8 @@
 import { Bot } from '../bot/bot';
-import { RESPONSE_PAUSE_MS, TURN_TIME_MS } from '../engine/config';
+import { TURN_TIME_MS } from '../engine/config';
 import { Match } from '../engine/match';
 import { Rng } from '../engine/rng';
+import { MatchTimer } from '../engine/timers';
 import type { Action, GameEvent, MatchView, PlayerId, Result } from '../engine/types';
 import { describeEvent } from './text';
 
@@ -13,7 +14,11 @@ const BOT_MOVE_MS = 1000;
 const BOT_ANSWER_MS = 2500;
 const LOG_LIMIT = 100;
 
-/** Runs one match: you against the bot. It owns the timers; the screen only reads and sends actions. */
+/**
+ * Runs one match: you against the bot. The only clock is the engine's MatchTimer (90 seconds per
+ * turn, refreshed every turn). The screen only reads and sends actions.
+ * The match is never created with replay recording, so no seed or hidden data reaches the page.
+ */
 export class Game {
   match!: Match;
   log: string[] = [];
@@ -21,10 +26,10 @@ export class Game {
   notice = '';
   /** Why your last action was refused, if it was. */
   error = '';
-  /** Length of the running countdown in ms (for the timer bar). */
-  span = 0;
+  /** Length of the turn clock in ms (for the timer bar). */
+  readonly span = TURN_TIME_MS;
   private bot!: Bot;
-  private deadline: number | null = null;
+  private clock: MatchTimer | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly onChange: () => void) {
@@ -35,16 +40,18 @@ export class Game {
     return this.match.viewFor(YOU);
   }
 
-  /** Milliseconds left on your turn or response timer, or null when no timer runs. */
+  /** Milliseconds left on the turn clock, or null when no clock runs. */
   msLeft(): number | null {
-    return this.deadline === null ? null : Math.max(0, this.deadline - Date.now());
+    return this.clock?.remainingMs() ?? null;
   }
 
   newMatch(): void {
     clearTimeout(this.timer);
+    this.clock?.stop();
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     this.match = new Match({ seed });
     this.bot = new Bot(BOT, new Rng(seed ^ 0x9e3779b9));
+    this.clock = new MatchTimer(this.match, (result) => this.onClockTimeout(result));
     const s = this.match.state;
     this.log = [];
     this.notice = '';
@@ -76,29 +83,24 @@ export class Game {
     if (this.log.length > LOG_LIMIT) this.log.splice(0, this.log.length - LOG_LIMIT);
   }
 
+  /** The turn clock ran out: the engine already passed the turn (or let the attack through). */
+  private onClockTimeout(result: Result): void {
+    if (result.ok) this.absorb(result.events);
+    this.schedule();
+    this.onChange();
+  }
+
   private schedule(): void {
     clearTimeout(this.timer);
-    this.deadline = null;
+    this.clock?.sync();
     const s = this.match.state;
 
-    if (s.phase === 'playing') {
-      if (s.active === BOT) this.timer = setTimeout(() => this.botMove(), BOT_MOVE_MS);
-      else this.countdown(TURN_TIME_MS, { type: 'pass', player: YOU });
+    if (s.phase === 'playing' && s.active === BOT) {
+      this.timer = setTimeout(() => this.botMove(), BOT_MOVE_MS);
     } else if (s.phase === 'response' && s.pending) {
       const defender: PlayerId = s.pending.resolved.actor === YOU ? BOT : YOU;
       if (defender === BOT) this.timer = setTimeout(() => this.botMove(), BOT_ANSWER_MS);
-      else this.countdown(RESPONSE_PAUSE_MS, { type: 'respond', player: YOU });
     }
-  }
-
-  /** Start a timer that sends `onExpire` for you if you do nothing in time. */
-  private countdown(ms: number, onExpire: Action): void {
-    this.deadline = Date.now() + ms;
-    this.span = ms;
-    this.timer = setTimeout(() => {
-      this.act(onExpire);
-      this.onChange();
-    }, ms);
   }
 
   private botMove(): void {

@@ -11,7 +11,7 @@ describe('card inputs', () => {
   });
 
   it('asks for nothing on cards that need no choice', () => {
-    for (const name of ['Jam', 'All In', 'Fate Swap', 'Chaos', 'Corruption', 'Desperation'] as const) {
+    for (const name of ['Jam', 'All In', 'Fate Swap', 'Chaos', 'Corruption', 'Desperation', 'Overtime', 'Stall'] as const) {
       expect(inputsFor(name)).toEqual([]);
     }
   });

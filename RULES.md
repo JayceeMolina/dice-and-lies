@@ -43,7 +43,7 @@ Once per round, on your own turn, you may reroll any of your unlocked dice and k
 
 ### Clock
 
-Every turn has **90 seconds** (all of its actions together) and the clock refreshes at the start of every turn. If time runs out the turn passes to the other player. If it runs out while the defender is still deciding on an attack, the attack goes through and the turn passes.
+Every turn has **90 seconds** (all of its actions together) and the clock refreshes at the start of every turn. If time runs out the turn passes to the other player. If it runs out while the defender is still deciding on an attack, the attack goes through and the turn passes. There are no other timers.
 
 ## Responses
 
@@ -87,3 +87,8 @@ Any card can be set face down as a bluff and flipped later (defenses only flip i
 - Lowest distance wins the round. A **tie has no loser**: no roulette, straight to the next round.
 - The loser's count of losses goes up by 1 (2 with All In) and they spin: elimination chance **1/6, 1/5, 1/4, 1/3, 1/2, then certain**.
 - The loser then draws 1 extra card next round.
+
+## Logs and replays
+
+- The engine keeps a **public log** of events (`match.publicLog`). Events never contain hidden dice values, so both players may see it. Each turn start is logged as `turnChanged` with the actions available.
+- A **replay** (seed plus every accepted action) rebuilds the whole match, including all hidden dice and cards. That would be cheating if a player could read it during a match, so it is **off by default** (`new Match({ recordReplay: true })`) and never part of what a player receives. It is meant for servers, debugging and your own tools.

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CATEGORIES,
   Match,
   Rng,
   lossesToChance,
   roundConfig,
   type Action,
-  type CardCategory,
   type CardName,
   type GameEvent,
   type PlayerId,
@@ -46,15 +46,31 @@ function mustFail(r: Result): string {
 
 const hasEvent = (events: GameEvent[], type: GameEvent['type']) => events.some((e) => e.type === type);
 
+/** Jump to a later round with fresh dice, so multi-action turns can be tested. */
+function atRound(round: number, seed = 1): Match {
+  const m = new Match({ seed });
+  while (m.state.round < round) {
+    m.state.phase = 'betweenRounds';
+    must(m.dispatch({ type: 'nextRound' }));
+  }
+  m.state.active = m.state.firstPlayer;
+  for (const p of m.state.players) {
+    p.hand = [];
+    p.visibleDie = 0;
+  }
+  return m;
+}
+
 // ------------------------------------------------------------------ config
 
 describe('config', () => {
-  it('scales dice, targets and cards by round', () => {
-    expect(roundConfig(1)).toEqual({ dice: 3, targetMin: 7, targetMax: 14, cards: 4 });
+  it('scales dice, targets, cards, actions and turn cap by round', () => {
+    expect(roundConfig(1)).toEqual({ dice: 3, targetMin: 7, targetMax: 14, cards: 4, actions: 1, turnCap: 5 });
     expect(roundConfig(2).cards).toBe(4);
-    expect(roundConfig(3)).toEqual({ dice: 4, targetMin: 10, targetMax: 18, cards: 5 });
-    expect(roundConfig(5)).toEqual({ dice: 5, targetMin: 13, targetMax: 22, cards: 6 });
-    expect(roundConfig(12).cards).toBe(6);
+    expect(roundConfig(3)).toEqual({ dice: 4, targetMin: 10, targetMax: 18, cards: 6, actions: 2, turnCap: 6 });
+    expect(roundConfig(5)).toEqual({ dice: 5, targetMin: 13, targetMax: 22, cards: 8, actions: 3, turnCap: 7 });
+    expect(roundConfig(12).cards).toBe(8);
+    expect(roundConfig(12).turnCap).toBe(7);
   });
 
   it('follows the Fate Roulette table', () => {
@@ -72,6 +88,7 @@ describe('round setup', () => {
     expect(s.round).toBe(1);
     expect(s.target).toBeGreaterThanOrEqual(7);
     expect(s.target).toBeLessThanOrEqual(14);
+    expect(s.actionsLeft).toBe(1);
     for (const p of s.players) {
       expect(p.dice).toHaveLength(3);
       expect(p.hand).toHaveLength(4);
@@ -100,7 +117,23 @@ describe('round setup', () => {
     must(m.dispatch({ type: 'nextRound' }));
     expect(m.state.round).toBe(3);
     expect(m.state.players[0].dice).toHaveLength(4);
-    expect(m.state.players[0].hand).toHaveLength(5);
+    expect(m.state.players[0].hand).toHaveLength(6);
+    expect(m.state.actionsLeft).toBe(2);
+  });
+
+  it('gives the round loser 1 extra card next round, one time only', () => {
+    const m = setup();
+    setDice(m, 0, [3, 3, 3]);
+    setDice(m, 1, [6, 6, 6]);
+    m.state.target = 10;
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    must(m.dispatch({ type: 'pass', player: 1 }));
+    m.state.roulette!.chance = 0; // make sure the loser survives
+    must(m.dispatch({ type: 'spinRoulette' }));
+    must(m.dispatch({ type: 'nextRound' }));
+    expect(m.state.players[1].hand).toHaveLength(5);
+    expect(m.state.players[0].hand).toHaveLength(4);
+    expect(m.state.players[1].comeback).toBe(false);
   });
 });
 
@@ -177,6 +210,127 @@ describe('turns and scoring', () => {
   });
 });
 
+// ------------------------------------------------------- actions and the cap
+
+describe('actions per turn', () => {
+  it('lets you act several times in later rounds and ends the turn when actions run out', () => {
+    const m = atRound(3);
+    const p = m.state.active;
+    expect(m.state.actionsLeft).toBe(2);
+    const a = give(m, p, 'Rewind');
+    const b = give(m, p, 'Rewind');
+    const c = give(m, p, 'Rewind');
+    must(m.dispatch({ type: 'play', player: p, cardId: a, params: { die: 0 } }));
+    expect(m.state.active).toBe(p);
+    expect(m.state.actionsLeft).toBe(1);
+    must(m.dispatch({ type: 'play', player: p, cardId: b, params: { die: 1 } }));
+    expect(m.state.active).not.toBe(p);
+    expect(mustFail(m.dispatch({ type: 'play', player: p, cardId: c, params: { die: 0 } }))).toMatch(/not your turn/i);
+  });
+
+  it('a pass only counts if you spent no action, so play-then-pass never ends the round', () => {
+    const m = atRound(3);
+    const p = m.state.active;
+    const q: PlayerId = p === 0 ? 1 : 0;
+    const a = give(m, p, 'Rewind');
+    must(m.dispatch({ type: 'play', player: p, cardId: a, params: { die: 0 } }));
+    must(m.dispatch({ type: 'pass', player: p }));
+    expect(m.state.phase).toBe('playing');
+    expect(m.state.passes).toBe(0);
+    must(m.dispatch({ type: 'pass', player: q }));
+    expect(m.state.phase).toBe('playing');
+    must(m.dispatch({ type: 'pass', player: p }));
+    expect(m.state.phase).not.toBe('playing');
+  });
+
+  it('Overtime is free in the end, and Nullify can cancel it', () => {
+    const m = atRound(3);
+    const p = m.state.active;
+    const ot = give(m, p, 'Overtime');
+    must(m.dispatch({ type: 'play', player: p, cardId: ot }));
+    expect(m.state.active).toBe(p);
+    expect(m.state.actionsLeft).toBe(2);
+
+    const m2 = atRound(3);
+    const p2 = m2.state.active;
+    const q2: PlayerId = p2 === 0 ? 1 : 0;
+    const ot2 = give(m2, p2, 'Overtime');
+    const nul = give(m2, q2, 'Nullify');
+    m2.state.players[q2].faceDown.push({ card: m2.state.players[q2].hand.pop()!, linkedDie: null });
+    must(m2.dispatch({ type: 'play', player: p2, cardId: ot2 }));
+    must(m2.dispatch({ type: 'respond', player: q2, use: nul }));
+    expect(m2.state.actionsLeft).toBe(1);
+  });
+
+  it('Stall costs the opponent 1 action next turn (minimum 1) and only works with 2+ actions', () => {
+    const early = setup();
+    const s1 = give(early, 0, 'Stall');
+    expect(mustFail(early.dispatch({ type: 'play', player: 0, cardId: s1 }))).toMatch(/2 or more actions/i);
+
+    const m = atRound(3);
+    const p = m.state.active;
+    const q: PlayerId = p === 0 ? 1 : 0;
+    const st = give(m, p, 'Stall');
+    must(m.dispatch({ type: 'play', player: p, cardId: st }));
+    must(m.dispatch({ type: 'pass', player: p }));
+    expect(m.state.active).toBe(q);
+    expect(m.state.actionsLeft).toBe(1);
+    must(m.dispatch({ type: 'pass', player: q }));
+    must(m.dispatch({ type: 'pass', player: p }));
+    expect(m.state.actionsLeft).toBe(2);
+  });
+});
+
+describe('free reroll', () => {
+  it('works once per round for free, and hidden dice leave no trace', () => {
+    const m = setup();
+    setDice(m, 0, [1, 1, 1]);
+    const events = must(m.dispatch({ type: 'reroll', player: 0, dice: [1, 2] }));
+    expect(events).toEqual([]);
+    expect(m.state.active).toBe(0);
+    expect(m.state.actionsLeft).toBe(1);
+    expect(mustFail(m.dispatch({ type: 'reroll', player: 0, dice: [1] }))).toMatch(/already used/i);
+  });
+
+  it('rerolling the visible die is public and resets the pass count', () => {
+    const m = setup();
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    expect(m.state.passes).toBe(1);
+    const events = must(m.dispatch({ type: 'reroll', player: 1, dice: [0] }));
+    expect(events.find((e) => e.type === 'diceChanged')).toBeTruthy();
+    expect(m.state.passes).toBe(0);
+  });
+
+  it('refuses locked or invalid dice and resets every round', () => {
+    const m = setup();
+    m.state.players[0].lockedAll[1] = true;
+    expect(mustFail(m.dispatch({ type: 'reroll', player: 0, dice: [1] }))).toMatch(/locked/i);
+    expect(mustFail(m.dispatch({ type: 'reroll', player: 0, dice: [9] }))).toMatch(/does not exist/i);
+    expect(mustFail(m.dispatch({ type: 'reroll', player: 0, dice: [] }))).toMatch(/at least one/i);
+    must(m.dispatch({ type: 'reroll', player: 0, dice: [0] }));
+    expect(m.viewFor(0).me.canReroll).toBe(false);
+  });
+});
+
+describe('turn cap', () => {
+  it('ends the round on its own once both players used up the cap, even with nobody passing twice', () => {
+    const m = setup(5);
+    for (const p of m.state.players) p.hand = [];
+    let turns = 0;
+    while (m.state.phase === 'playing') {
+      const p = m.state.active;
+      // Set-face-down is not available with empty hands, so burn turns via cards that reset the pass count.
+      const id = give(m, p, 'Jam');
+      const r = m.dispatch({ type: 'play', player: p, cardId: id });
+      if (!r.ok) m.dispatch({ type: 'pass', player: p });
+      if (++turns > 50) throw new Error('round never ended');
+    }
+    expect(turns).toBe(roundConfig(1).turnCap * 2);
+    expect(['roulette', 'betweenRounds']).toContain(m.state.phase);
+    expect(m.publicLog.some((e) => e.type === 'turnCapReached')).toBe(true);
+  });
+});
+
 // --------------------------------------------------------------- roulette
 
 describe('Fate Roulette', () => {
@@ -231,11 +385,11 @@ describe('face-down cards', () => {
   it('needs a linked die for die-specific defenses only', () => {
     const m = setup();
     const shield = give(m, 0, 'Dice Shield');
-    const counter = give(m, 0, 'Counterspell');
+    const nullify = give(m, 0, 'Nullify');
     expect(mustFail(m.dispatch({ type: 'setFaceDown', player: 0, cardId: shield }))).toMatch(/link/i);
     must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: shield, linkedDie: 1 }));
     must(m.dispatch({ type: 'pass', player: 1 }));
-    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: counter }));
+    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: nullify }));
     expect(m.state.players[0].faceDown.map((f) => f.linkedDie)).toEqual([1, null]);
   });
 
@@ -299,16 +453,39 @@ describe('defenses', () => {
     expect(m.state.players[0].faceDown).toHaveLength(1);
   });
 
-  it('asks for no response when the shield covers a different die', () => {
+  it('pauses even when the shield covers a different die, so the pause tells nothing', () => {
     const { m, a } = armed('Dice Shield', 1, 'Curse');
-    const events = must(m.dispatch({ type: 'play', player: 1, cardId: a, params: { target: 0 } }));
-    expect(hasEvent(events, 'responseRequired')).toBe(false);
-    expect(m.state.phase).toBe('playing');
+    const first = must(m.dispatch({ type: 'play', player: 1, cardId: a, params: { target: 0 } }));
+    expect(hasEvent(first, 'responseRequired')).toBe(true);
+    expect(m.state.phase).toBe('response');
+    expect(m.viewFor(0).respond?.options).toEqual([]);
+    expect(mustFail(m.dispatch({ type: 'respond', player: 0, use: 999 }))).toMatch(/cannot answer/i);
+    const events = must(m.dispatch({ type: 'respond', player: 0 }));
     expect(hasEvent(events, 'diceChanged')).toBe(true);
+    expect(m.state.phase).toBe('playing');
   });
 
-  it('Counterspell cancels any card', () => {
-    const { m, d, a } = armed('Counterspell', undefined, 'All In');
+  it('does not pause when the defender has no face-down cards', () => {
+    const m = setup();
+    const a = give(m, 0, 'Curse');
+    const events = must(m.dispatch({ type: 'play', player: 0, cardId: a, params: { target: 1 } }));
+    expect(hasEvent(events, 'responseRequired')).toBe(false);
+  });
+
+  it('only tells the defender which of their own dice are aimed at', () => {
+    const m = setup();
+    setDice(m, 0, [1, 2, 3]);
+    setDice(m, 1, [4, 5, 6]);
+    const d = give(m, 1, 'Dice Shield');
+    const swap = give(m, 0, 'Swap');
+    m.state.players[1].faceDown.push({ card: m.state.players[1].hand.pop()!, linkedDie: 2 });
+    expect(d).toBeGreaterThan(0);
+    must(m.dispatch({ type: 'play', player: 0, cardId: swap, params: { die: 0, target: 2 } }));
+    expect(m.viewFor(1).respond?.targets).toEqual([{ player: 1, die: 2 }]);
+  });
+
+  it('Nullify cancels any card', () => {
+    const { m, d, a } = armed('Nullify', undefined, 'All In');
     must(m.dispatch({ type: 'play', player: 1, cardId: a }));
     expect(m.state.phase).toBe('response');
     const events = must(m.dispatch({ type: 'respond', player: 0, use: d }));
@@ -351,7 +528,7 @@ describe('defenses', () => {
       const corrupt = give(m, 1, 'Corruption');
       must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: shield, linkedDie: 0 }));
       must(m.dispatch({ type: 'play', player: 1, cardId: corrupt }));
-      if (m.state.phase !== 'response') continue;
+      if (m.state.phase !== 'response' || !m.state.pending!.options.includes(shield)) continue;
 
       tested = true;
       expect(m.viewFor(0).respond?.targets).toHaveLength(2);
@@ -409,8 +586,9 @@ describe('manipulation cards', () => {
     must(m.dispatch({ type: 'pass', player: 1 }));
     expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: rewind, params: { die: 1 } }))).toMatch(/locked/i);
     must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: filler }));
-    // The opponent's cards can still change those dice.
-    const events = must(m.dispatch({ type: 'play', player: 1, cardId: curse, params: { target: 1 } }));
+    // The opponent's cards can still change those dice (they get a pause to answer first).
+    must(m.dispatch({ type: 'play', player: 1, cardId: curse, params: { target: 1 } }));
+    const events = must(m.dispatch({ type: 'respond', player: 0 }));
     expect(hasEvent(events, 'diceChanged')).toBe(true);
   });
 });
@@ -453,7 +631,7 @@ describe('prediction cards', () => {
     const m = setup();
     const agent = give(m, 0, 'Double Agent');
     const curse = give(m, 1, 'Curse');
-    must(m.dispatch({ type: 'play', player: 0, cardId: agent, params: { category: 'sabotage' as CardCategory } }));
+    must(m.dispatch({ type: 'play', player: 0, cardId: agent, params: { category: 'sabotage' } }));
     const before = m.state.players[0].hand.length;
     const events = must(m.dispatch({ type: 'play', player: 1, cardId: curse, params: { target: 0 } }));
     expect(hasEvent(events, 'predictionHit')).toBe(true);
@@ -470,6 +648,15 @@ describe('prediction cards', () => {
     const events = must(m.dispatch({ type: 'play', player: 1, cardId: all }));
     expect(hasEvent(events, 'predictionMissed')).toBe(true);
     expect(m.state.players[0].hand.length).toBe(before);
+  });
+
+  it('Double Agent can name the tempo category', () => {
+    const m = setup();
+    const agent = give(m, 0, 'Double Agent');
+    const ot = give(m, 1, 'Overtime');
+    must(m.dispatch({ type: 'play', player: 0, cardId: agent, params: { category: 'tempo' } }));
+    const events = must(m.dispatch({ type: 'play', player: 1, cardId: ot }));
+    expect(hasEvent(events, 'predictionHit')).toBe(true);
   });
 
   it('Fortune reduces distance by 1 when the call is right', () => {
@@ -499,13 +686,79 @@ describe('hidden information', () => {
     expect(view.opponent).not.toHaveProperty('hand');
     expect(view.opponent.handSize).toBe(4);
   });
+
+  it('never puts the seed, the replay or the opponent free-reroll state in a view', () => {
+    const m = new Match({ seed: 12345, recordReplay: true });
+    const json = JSON.stringify(m.viewFor(0));
+    expect(json).not.toContain('12345');
+    expect(json).not.toMatch(/seed|replay|rerolled/i);
+  });
+});
+
+// ------------------------------------------------- public log and timeouts
+
+describe('public log, replays and timeouts', () => {
+  it('records turn changes with the actions available', () => {
+    const m = new Match({ seed: 2 });
+    expect(m.publicLog[0]).toMatchObject({ type: 'roundStarted' });
+    expect(m.publicLog[1]).toMatchObject({ type: 'turnChanged', actionsLeft: 1 });
+    must(m.dispatch({ type: 'pass', player: m.state.active }));
+    expect(m.publicLog.filter((e) => e.type === 'turnChanged')).toHaveLength(2);
+  });
+
+  it('keeps no replay unless asked, and rebuilds the same match when asked', () => {
+    expect(() => new Match({ seed: 1 }).exportReplay()).toThrow(/recording is off/i);
+
+    const run = (m: Match, rng: Rng) => {
+      for (let i = 0; i < 60 && m.state.phase !== 'matchOver'; i++) {
+        const s = m.state;
+        if (s.phase === 'roulette') m.dispatch({ type: 'spinRoulette' });
+        else if (s.phase === 'betweenRounds') m.dispatch({ type: 'nextRound' });
+        else if (s.phase === 'response') m.dispatch({ type: 'respond', player: s.pending!.resolved.actor === 0 ? 1 : 0 });
+        else if (rng.next() < 0.5 && s.players[s.active].hand.length) {
+          m.dispatch({ type: 'setFaceDown', player: s.active, cardId: s.players[s.active].hand[0].id, linkedDie: 0 });
+        } else m.dispatch({ type: 'pass', player: s.active });
+      }
+    };
+    const a = new Match({ seed: 77, recordReplay: true });
+    run(a, new Rng(5));
+    const replay = a.exportReplay();
+    expect(replay.actions.length).toBeGreaterThan(0);
+
+    const b = new Match({ seed: replay.seed });
+    for (const action of replay.actions) must(b.dispatch(action));
+    expect(JSON.stringify(b.state)).toBe(JSON.stringify(a.state));
+  });
+
+  it('a timeout passes the turn like a pass', () => {
+    const m = setup();
+    const events = must(m.dispatch({ type: 'timeout' }));
+    expect(hasEvent(events, 'passed')).toBe(true);
+    expect(m.state.active).toBe(1);
+    expect(mustFail(setup().dispatch({ type: 'spinRoulette' }))).toMatch(/no roulette/i);
+  });
+
+  it('a timeout during a response lets the attack through and passes the turn, even with actions left', () => {
+    const m = atRound(3);
+    const p = m.state.active;
+    const q: PlayerId = p === 0 ? 1 : 0;
+    const jam = give(m, q, 'Jam');
+    m.state.players[q].faceDown.push({ card: m.state.players[q].hand.pop()!, linkedDie: null });
+    const curse = give(m, p, 'Curse');
+    must(m.dispatch({ type: 'play', player: p, cardId: curse, params: { target: 1 } }));
+    expect(m.state.phase).toBe('response');
+    expect(jam).toBeGreaterThan(0);
+    const events = must(m.dispatch({ type: 'timeout' }));
+    expect(hasEvent(events, 'defenseHeld')).toBe(true);
+    expect(hasEvent(events, 'diceChanged')).toBe(true);
+    expect(m.state.phase).toBe('playing');
+    expect(m.state.active).toBe(q);
+  });
 });
 
 // -------------------------------------------------------------------- fuzz
 
 describe('random play', () => {
-  const categories: CardCategory[] = ['manipulation', 'defense', 'prediction', 'sabotage', 'highrisk'];
-
   function randomAction(m: Match, rng: Rng): Action | null {
     const s = m.state;
     const dieCount = s.players[0].dice.length;
@@ -517,7 +770,7 @@ describe('random play', () => {
       case 'response': {
         const defender = (s.pending!.resolved.actor === 0 ? 1 : 0) as PlayerId;
         const opts = s.pending!.options;
-        const use = rng.next() < 0.6 ? rng.pick(opts) : undefined;
+        const use = opts.length && rng.next() < 0.6 ? rng.pick(opts) : undefined;
         return { type: 'respond', player: defender, use, redirectTo: rng.int(0, dieCount - 1) };
       }
       case 'playing': {
@@ -528,11 +781,13 @@ describe('random play', () => {
           target: rng.int(0, dieCount - 1),
           value: rng.int(1, 6),
           guess: rng.int(1, 6),
-          category: rng.pick(categories),
+          category: rng.pick(CATEGORIES),
           call: rng.pick(['above', 'below'] as const),
         };
         const roll = rng.next();
-        if (roll < 0.25 || (me.hand.length === 0 && me.faceDown.length === 0)) return { type: 'pass', player: p };
+        if (roll < 0.05) return { type: 'timeout' };
+        if (roll < 0.12) return { type: 'reroll', player: p, dice: [rng.int(0, dieCount - 1)] };
+        if (roll < 0.3 || (me.hand.length === 0 && me.faceDown.length === 0)) return { type: 'pass', player: p };
         if (roll < 0.5 && me.hand.length) {
           return { type: 'setFaceDown', player: p, cardId: rng.pick(me.hand).id, linkedDie: rng.int(0, dieCount - 1) };
         }
@@ -566,6 +821,8 @@ describe('random play', () => {
           expect(p.faceDown.length).toBeLessThanOrEqual(2);
           expect(p.dice.every((d) => Number.isInteger(d) && d >= 1 && d <= 6)).toBe(true);
         }
+        expect(m.state.turnsTaken[0]).toBeLessThanOrEqual(roundConfig(m.state.round).turnCap);
+        expect(m.state.turnsTaken[1]).toBeLessThanOrEqual(roundConfig(m.state.round).turnCap);
       }
       expect(m.state.winner).not.toBeNull();
     }

@@ -21,5 +21,6 @@ export const CATEGORY_LABELS: Record<CardCategory, string> = {
   defense: 'Defense',
   prediction: 'Prediction',
   sabotage: 'Sabotage',
+  tempo: 'Tempo',
   highrisk: 'High risk',
 };

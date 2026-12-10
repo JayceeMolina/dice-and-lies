@@ -5,6 +5,7 @@ export type CardCategory =
   | 'defense'
   | 'prediction'
   | 'sabotage'
+  | 'tempo'
   | 'highrisk';
 
 export type CardName =
@@ -14,7 +15,7 @@ export type CardName =
   | 'Dice Shield'
   | 'Lockdown'
   | 'Redirect'
-  | 'Counterspell'
+  | 'Nullify'
   | 'Read'
   | 'Double Agent'
   | 'Fortune'
@@ -22,6 +23,8 @@ export type CardName =
   | 'Distortion'
   | 'Corruption'
   | 'Jam'
+  | 'Overtime'
+  | 'Stall'
   | 'All In'
   | 'Fate Swap'
   | 'Desperation'
@@ -75,6 +78,12 @@ export interface PlayerState {
   readBonus: number;
   fortunes: Array<'above' | 'below'>;
   jammed: boolean;
+  /** Stall: this player has one fewer action on their next turn. */
+  stalled: boolean;
+  /** The free reroll (once per round) has been used. */
+  rerolled: boolean;
+  /** Lost the last round: draws 1 extra card when the next round starts. */
+  comeback: boolean;
 }
 
 export interface Plan {
@@ -92,7 +101,7 @@ export interface ResolvedCard {
 
 export interface PendingResponse {
   resolved: ResolvedCard;
-  /** Card ids of the defender's face-down cards that can respond. */
+  /** Card ids of the defender's face-down cards that can respond. May be empty. */
   options: number[];
 }
 
@@ -127,6 +136,12 @@ export interface MatchState {
   target: number;
   firstPlayer: PlayerId;
   active: PlayerId;
+  /** Actions the active player can still take this turn. */
+  actionsLeft: number;
+  /** Actions the active player has spent this turn. */
+  actionsUsed: number;
+  /** Finished turns per player this round, used for the turn cap and the clock. */
+  turnsTaken: [number, number];
   passes: number;
   players: [PlayerState, PlayerState];
   allIn: boolean;
@@ -143,8 +158,12 @@ export type Action =
   | { type: 'play'; player: PlayerId; cardId: number; params?: CardParams }
   | { type: 'setFaceDown'; player: PlayerId; cardId: number; linkedDie?: number }
   | { type: 'flip'; player: PlayerId; cardId: number; params?: CardParams }
+  /** Free reroll: once per round, on your turn, costs no action. */
+  | { type: 'reroll'; player: PlayerId; dice: number[] }
   | { type: 'pass'; player: PlayerId }
   | { type: 'respond'; player: PlayerId; use?: number; redirectTo?: number }
+  /** Sent by the clock when the turn time runs out. */
+  | { type: 'timeout' }
   | { type: 'spinRoulette' }
   | { type: 'nextRound' };
 
@@ -154,6 +173,8 @@ export type Action =
  */
 export type GameEvent =
   | { type: 'roundStarted'; round: number; target: number; first: PlayerId }
+  | { type: 'turnChanged'; player: PlayerId; actionsLeft: number }
+  | { type: 'turnCapReached' }
   | { type: 'cardPlayed'; player: PlayerId; card: Card; flipped: boolean }
   | { type: 'cardSetFaceDown'; player: PlayerId }
   | { type: 'passed'; player: PlayerId }
@@ -173,6 +194,15 @@ export type GameEvent =
 
 export type Result = { ok: true; events: GameEvent[] } | { ok: false; error: string };
 
+/**
+ * Seed plus accepted actions rebuild a whole match, including every hidden die and card.
+ * It is for servers, debugging and tests only. Never send it to a player during a match.
+ */
+export interface Replay {
+  seed: number;
+  actions: Action[];
+}
+
 export interface MatchView {
   you: PlayerId;
   round: number;
@@ -180,6 +210,14 @@ export interface MatchView {
   target: number;
   active: PlayerId;
   firstPlayer: PlayerId;
+  /** Actions the active player has left this turn. Public. */
+  actionsLeft: number;
+  /** Actions each player gets per turn this round. Public. */
+  actionsPerTurn: number;
+  /** Turns each player gets before the round ends by itself. Public. */
+  turnCap: number;
+  /** Finished turns per player, indexed by player id. Public. */
+  turnsTaken: [number, number];
   me: {
     /** Null when a Distortion hides the value from you. */
     dice: Array<number | null>;
@@ -190,6 +228,8 @@ export interface MatchView {
     lockedAll: boolean[];
     lockedOwner: boolean[];
     jammed: boolean;
+    /** Your free reroll is still available this round. */
+    canReroll: boolean;
   };
   opponent: {
     /** Only the visible die is known. */
@@ -204,7 +244,7 @@ export interface MatchView {
   };
   /** True while someone has to answer an attack. Both players see the same pause. */
   waitingOnResponse: boolean;
-  /** Only filled in for the defender. */
+  /** Only filled in for the defender. `options` may be empty. */
   respond: {
     attackingCard: Card;
     targets: DieRef[];

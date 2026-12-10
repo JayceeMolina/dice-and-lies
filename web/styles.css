@@ -78,7 +78,7 @@ button.ghost { background: none; }
 .card .cat { font-size: .75rem; color: var(--cat); }
 .card .txt { font-size: .8rem; color: var(--muted); }
 .card em { font-size: .78rem; color: var(--teal); font-style: normal; }
-.manipulation { --cat: #d1ad55; } .defense { --cat: #5fb0a9; } .prediction { --cat: #a597dd; } .sabotage { --cat: #d4626d; } .highrisk { --cat: #e08a3a; }
+.manipulation { --cat: #d1ad55; } .defense { --cat: #5fb0a9; } .prediction { --cat: #a597dd; } .sabotage { --cat: #d4626d; } .tempo { --cat: #7fbf6e; } .highrisk { --cat: #e08a3a; }
 
 .panel { margin-top: 1rem; padding: .9rem 1rem; border: 1px solid var(--brass); border-radius: 12px; background: #2a1e24; }
 .panel h3 { font-size: 1.1rem; }

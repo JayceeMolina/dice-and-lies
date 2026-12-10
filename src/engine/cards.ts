@@ -1,6 +1,8 @@
 import type { CardCategory, CardName } from './types';
 import type { Rng } from './rng';
 
+export const CATEGORIES: CardCategory[] = ['manipulation', 'defense', 'prediction', 'sabotage', 'tempo', 'highrisk'];
+
 export interface CardDef {
   name: CardName;
   category: CardCategory;
@@ -31,7 +33,7 @@ export const CARD_DEFS: Record<CardName, CardDef> = {
   'Dice Shield': def('Dice Shield', 'defense', 'Linked die: block one opposing card from changing it.', { needsLink: true }),
   Lockdown: def('Lockdown', 'defense', 'Linked die: block the card, then nobody can change that die this round.', { needsLink: true }),
   Redirect: def('Redirect', 'defense', 'Linked die: move an effect aimed at it to another of your dice.', { needsLink: true }),
-  Counterspell: def('Counterspell', 'defense', "Cancel one card your opponent plays or flips.", { weight: 0.5 }),
+  Nullify: def('Nullify', 'defense', 'Cancel one card your opponent plays or flips.', { weight: 0.5 }),
   Read: def('Read', 'prediction', 'Guess a hidden opposing die. If correct, reduce your distance by 2.'),
   'Double Agent': def('Double Agent', 'prediction', "Name the category of your opponent's next revealed card. If correct, draw 1 card."),
   Fortune: def('Fortune', 'prediction', "Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1."),
@@ -39,6 +41,8 @@ export const CARD_DEFS: Record<CardName, CardDef> = {
   Distortion: def('Distortion', 'sabotage', 'Reroll a hidden opposing die. Its owner cannot see the result until the reveal.'),
   Corruption: def('Corruption', 'sabotage', 'Reroll 2 random opposing dice.'),
   Jam: def('Jam', 'sabotage', 'Your opponent cannot play or flip Manipulation cards on their next turn.'),
+  Overtime: def('Overtime', 'tempo', 'Gain 1 extra action this turn. The card itself costs no action in the end.', { weight: 0.5 }),
+  Stall: def('Stall', 'tempo', 'Your opponent has 1 fewer action on their next turn (minimum 1). Only works when turns have 2 or more actions.'),
   'All In': def('All In', 'highrisk', "This round's loser counts 2 losses instead of 1. It does not stack."),
   'Fate Swap': def('Fate Swap', 'highrisk', 'Exchange the two dice totals at scoring.', { weight: 0.5 }),
   Desperation: def('Desperation', 'highrisk', 'Reroll all your hidden dice. Your cards cannot change them afterward.'),

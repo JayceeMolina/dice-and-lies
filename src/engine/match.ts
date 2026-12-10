@@ -1,10 +1,9 @@
-import { CARD_DEFS, drawCardName } from './cards';
+import { CARD_DEFS, CATEGORIES, drawCardName } from './cards';
 import { DIE_SIDES, MAX_FACE_DOWN, lossesToChance, roundConfig } from './config';
 import { Rng } from './rng';
 import type {
   Action,
   Card,
-  CardCategory,
   CardParams,
   DieRef,
   GameEvent,
@@ -13,6 +12,7 @@ import type {
   PlayerId,
   PlayerState,
   Plan,
+  Replay,
   ResolvedCard,
   Result,
   RoundResult,
@@ -35,23 +35,48 @@ function blankPlayer(): PlayerState {
     readBonus: 0,
     fortunes: [],
     jammed: false,
+    stalled: false,
+    rerolled: false,
+    comeback: false,
   };
 }
 
 type Built = { ok: true; resolved: ResolvedCard } | { ok: false; error: string };
 
+export interface MatchOptions {
+  seed?: number;
+  /**
+   * Keep seed + accepted actions so the match can be replayed with `exportReplay()`.
+   * Off by default. A replay reveals every hidden die and card, so it must stay on the server
+   * (or in your own debug tools) and never be shown to a player during a match.
+   */
+  recordReplay?: boolean;
+}
+
 export class Match {
   readonly state: MatchState;
+  /**
+   * Every event so far, in order. Events never contain hidden dice values, so this is the
+   * "public turn log": safe to show both players, and enough to animate a table.
+   */
+  readonly publicLog: GameEvent[] = [];
   private rng: Rng;
+  private readonly seed: number;
+  private readonly replay: Action[] | null;
 
-  constructor(opts: { seed?: number } = {}) {
-    this.rng = new Rng(opts.seed);
+  constructor(opts: MatchOptions = {}) {
+    this.seed = opts.seed ?? Date.now();
+    this.rng = new Rng(this.seed);
+    this.replay = opts.recordReplay ? [] : null;
     this.state = {
       round: 0,
       phase: 'playing',
       target: 0,
       firstPlayer: 0,
       active: 0,
+      actionsLeft: 0,
+      actionsUsed: 0,
+      turnsTaken: [0, 0],
       passes: 0,
       players: [blankPlayer(), blankPlayer()],
       allIn: false,
@@ -63,12 +88,27 @@ export class Match {
       winner: null,
       nextCardId: 1,
     };
-    this.startRound([]);
+    this.startRound(this.publicLog);
   }
 
   // ---------------------------------------------------------------- dispatch
 
   dispatch(action: Action): Result {
+    const result = this.apply(action);
+    if (result.ok) {
+      this.publicLog.push(...result.events);
+      this.replay?.push(structuredClone(action));
+    }
+    return result;
+  }
+
+  /** Seed and accepted actions. Server-side only: it reveals all hidden information. */
+  exportReplay(): Replay {
+    if (!this.replay) throw new Error('Replay recording is off. Create the Match with { recordReplay: true }.');
+    return { seed: this.seed, actions: structuredClone(this.replay) };
+  }
+
+  private apply(action: Action): Result {
     const s = this.state;
     if (s.phase === 'matchOver') return fail('The match is over.');
 
@@ -76,19 +116,23 @@ export class Match {
       case 'play':
       case 'setFaceDown':
       case 'flip':
+      case 'reroll':
       case 'pass': {
         if (s.phase !== 'playing') return fail('You cannot take a turn action right now.');
         if (action.player !== s.active) return fail('It is not your turn.');
         if (action.type === 'play') return this.doPlay(action.player, action.cardId, action.params ?? {});
         if (action.type === 'flip') return this.doFlip(action.player, action.cardId, action.params ?? {});
         if (action.type === 'setFaceDown') return this.doSetFaceDown(action.player, action.cardId, action.linkedDie);
+        if (action.type === 'reroll') return this.doReroll(action.player, action.dice);
         return this.doPass(action.player);
       }
       case 'respond': {
         if (s.phase !== 'response' || !s.pending) return fail('Nothing to respond to.');
         if (action.player !== other(s.pending.resolved.actor)) return fail('You are not the defender.');
-        return this.doRespond(action.use, action.redirectTo);
+        return this.doRespond(action.use, action.redirectTo, false);
       }
+      case 'timeout':
+        return this.doTimeout();
       case 'spinRoulette': {
         if (s.phase !== 'roulette' || !s.roulette) return fail('There is no roulette to spin.');
         return this.doSpin();
@@ -111,8 +155,8 @@ export class Match {
 
     s.target = this.rng.int(cfg.targetMin, cfg.targetMax);
     s.firstPlayer = s.round === 1 ? (this.rng.int(0, 1) as PlayerId) : other(s.firstPlayer);
-    s.active = s.firstPlayer;
     s.passes = 0;
+    s.turnsTaken = [0, 0];
     s.allIn = false;
     s.fateSwaps = 0;
     s.predictions = [];
@@ -133,10 +177,15 @@ export class Match {
       pl.readBonus = 0;
       pl.fortunes = [];
       pl.jammed = false;
-      this.draw(p, cfg.cards);
+      pl.stalled = false;
+      pl.rerolled = false;
+      // Comeback: last round's loser draws 1 extra card, one time only.
+      this.draw(p, cfg.cards + (pl.comeback ? 1 : 0));
+      pl.comeback = false;
     }
 
     events.push({ type: 'roundStarted', round: s.round, target: s.target, first: s.firstPlayer });
+    this.beginTurn(s.firstPlayer, events);
   }
 
   private draw(player: PlayerId, count: number): void {
@@ -145,11 +194,48 @@ export class Match {
     }
   }
 
-  private endTurn(actor: PlayerId): void {
+  private beginTurn(player: PlayerId, events: GameEvent[]): void {
+    const s = this.state;
+    const pl = s.players[player];
+    let actions = roundConfig(s.round).actions;
+    if (pl.stalled) {
+      actions = Math.max(1, actions - 1);
+      pl.stalled = false;
+    }
+    s.active = player;
+    s.actionsLeft = actions;
+    s.actionsUsed = 0;
+    s.phase = 'playing';
+    events.push({ type: 'turnChanged', player, actionsLeft: actions });
+  }
+
+  /** Finish the actor's turn. Ends the round after two real passes or when both players hit the turn cap. */
+  private endTurn(actor: PlayerId, events: GameEvent[]): void {
     const s = this.state;
     s.players[actor].jammed = false;
-    s.active = other(actor);
+    s.turnsTaken[actor] += 1;
     s.phase = 'playing';
+    const cap = roundConfig(s.round).turnCap;
+    const capped = s.turnsTaken[0] >= cap && s.turnsTaken[1] >= cap;
+    if (s.passes >= 2 || capped) {
+      if (capped && s.passes < 2) events.push({ type: 'turnCapReached' });
+      this.endRound(events);
+      return;
+    }
+    this.beginTurn(other(actor), events);
+  }
+
+  private spendAction(): void {
+    const s = this.state;
+    s.actionsLeft -= 1;
+    s.actionsUsed += 1;
+    s.passes = 0;
+  }
+
+  /** After a card finishes resolving: keep going if actions remain, otherwise the turn ends. */
+  private finishAction(actor: PlayerId, events: GameEvent[], passTurn = false): void {
+    if (passTurn || this.state.actionsLeft <= 0) this.endTurn(actor, events);
+    else this.state.phase = 'playing';
   }
 
   // ----------------------------------------------------------------- actions
@@ -157,15 +243,44 @@ export class Match {
   private doPass(player: PlayerId): Result {
     const s = this.state;
     const events: GameEvent[] = [{ type: 'passed', player }];
-    s.passes += 1;
-    this.endTurn(player);
-    if (s.passes >= 2) this.endRound(events);
+    // A pass only counts toward ending the round if you spent no action this turn.
+    if (s.actionsUsed === 0) s.passes += 1;
+    this.endTurn(player, events);
+    return { ok: true, events };
+  }
+
+  private doTimeout(): Result {
+    const s = this.state;
+    if (s.phase === 'playing') return this.doPass(s.active);
+    if (s.phase === 'response' && s.pending) return this.doRespond(undefined, undefined, true);
+    return fail('Nothing to time out.');
+  }
+
+  private doReroll(player: PlayerId, dice: number[]): Result {
+    const s = this.state;
+    const me = s.players[player];
+    if (me.rerolled) return fail('You already used your free reroll this round.');
+    if (!Array.isArray(dice) || dice.length === 0) return fail('Choose at least one die to reroll.');
+    if (new Set(dice).size !== dice.length) return fail('Choose each die only once.');
+    for (const d of dice) {
+      if (!Number.isInteger(d) || d < 0 || d >= me.dice.length) return fail('That die does not exist.');
+      if (me.lockedAll[d] || me.lockedOwner[d]) return fail('That die is locked.');
+    }
+
+    me.rerolled = true;
+    for (const d of dice) me.dice[d] = this.rng.int(1, DIE_SIDES);
+
+    // Rerolling hidden dice leaves no trace. Rerolling the die your opponent can see is public.
+    const events: GameEvent[] = [];
+    if (dice.includes(me.visibleDie)) {
+      s.passes = 0;
+      events.push({ type: 'diceChanged', refs: [{ player, die: me.visibleDie }] });
+    }
     return { ok: true, events };
   }
 
   private doSetFaceDown(player: PlayerId, cardId: number, linkedDie?: number): Result {
-    const s = this.state;
-    const me = s.players[player];
+    const me = this.state.players[player];
     const idx = me.hand.findIndex((c) => c.id === cardId);
     if (idx < 0) return fail('That card is not in your hand.');
     if (me.faceDown.length >= MAX_FACE_DOWN) return fail(`You can only have ${MAX_FACE_DOWN} face-down cards.`);
@@ -181,9 +296,10 @@ export class Match {
 
     me.hand.splice(idx, 1);
     me.faceDown.push({ card, linkedDie: link });
-    s.passes = 0;
-    this.endTurn(player);
-    return { ok: true, events: [{ type: 'cardSetFaceDown', player }] };
+    const events: GameEvent[] = [{ type: 'cardSetFaceDown', player }];
+    this.spendAction();
+    this.finishAction(player, events);
+    return { ok: true, events };
   }
 
   private doPlay(player: PlayerId, cardId: number, params: CardParams): Result {
@@ -212,28 +328,32 @@ export class Match {
     return this.commit(built.resolved, true);
   }
 
-  /** The card is committed: reveal it, then either wait for a response or resolve it. */
+  /**
+   * The card is committed: it costs an action and is revealed. If the opponent has any face-down
+   * card, play pauses for them, even when none of their cards can answer, so the pause itself
+   * tells the attacker nothing.
+   */
   private commit(resolved: ResolvedCard, flipped: boolean): Result {
     const s = this.state;
     const { actor, card } = resolved;
     const events: GameEvent[] = [{ type: 'cardPlayed', player: actor, card, flipped }];
-    s.passes = 0;
+    this.spendAction();
     this.onReveal(actor, card, events);
 
-    const options = this.applicableDefenses(resolved);
-    if (options.length > 0) {
-      s.pending = { resolved, options };
+    if (s.players[other(actor)].faceDown.length > 0) {
+      s.pending = { resolved, options: this.applicableDefenses(resolved) };
       s.phase = 'response';
       events.push({ type: 'responseRequired', defender: other(actor) });
       return { ok: true, events };
     }
 
     this.resolve(resolved, events);
-    this.endTurn(actor);
+    this.finishAction(actor, events);
     return { ok: true, events };
   }
 
-  private doRespond(use: number | undefined, redirectTo: number | undefined): Result {
+  /** `passTurn` is true when the clock ran out: the attack goes through and the turn passes. */
+  private doRespond(use: number | undefined, redirectTo: number | undefined, passTurn: boolean): Result {
     const s = this.state;
     const pending = s.pending!;
     const { resolved } = pending;
@@ -245,7 +365,7 @@ export class Match {
       events.push({ type: 'defenseHeld', player: defender });
       s.pending = null;
       this.resolve(resolved, events);
-      this.endTurn(actor);
+      this.finishAction(actor, events, passTurn);
       return { ok: true, events };
     }
 
@@ -269,9 +389,9 @@ export class Match {
     events.push({ type: 'defenseUsed', player: defender, card: fd.card, linkedDie: fd.linkedDie });
     this.onReveal(defender, fd.card, events);
 
-    if (fd.card.name === 'Counterspell') {
+    if (fd.card.name === 'Nullify') {
       events.push({ type: 'cardCancelled', card: resolved.card });
-      this.endTurn(actor);
+      this.finishAction(actor, events, passTurn);
       return { ok: true, events };
     }
 
@@ -299,7 +419,7 @@ export class Match {
     }
 
     this.resolve(resolved, events);
-    this.endTurn(actor);
+    this.finishAction(actor, events, passTurn);
     return { ok: true, events };
   }
 
@@ -359,7 +479,7 @@ export class Match {
         if (!validDie(myDie, me.dice.length)) return bad('Choose one of your dice.');
         if (!validDie(target, opp.dice.length)) return bad("Choose one of your opponent's dice.");
         if (!canChangeOwn(myDie!)) return bad('Your die is locked.');
-        if (opp.lockedAll[target!]) return bad("That opposing die is locked.");
+        if (opp.lockedAll[target!]) return bad('That opposing die is locked.');
         plan.swap = { a: { player, die: myDie! }, b: { player: other(player), die: target! } };
         return ok();
       }
@@ -404,15 +524,19 @@ export class Match {
         return ok();
       }
       case 'Double Agent': {
-        const cats: CardCategory[] = ['manipulation', 'defense', 'prediction', 'sabotage', 'highrisk'];
-        if (!params.category || !cats.includes(params.category)) return bad('Name a card category.');
+        if (!params.category || !CATEGORIES.includes(params.category)) return bad('Name a card category.');
         return ok();
       }
       case 'Fortune': {
         if (params.call !== 'above' && params.call !== 'below') return bad('Call above or below.');
         return ok();
       }
+      case 'Stall': {
+        if (roundConfig(s.round).actions < 2) return bad('Stall only works when turns have 2 or more actions.');
+        return ok();
+      }
       case 'Jam':
+      case 'Overtime':
       case 'All In':
       case 'Fate Swap':
         return ok();
@@ -427,12 +551,13 @@ export class Match {
     return refs;
   }
 
+  /** Face-down cards of the defender that could answer this card. */
   private applicableDefenses(resolved: ResolvedCard): number[] {
     const defender = other(resolved.actor);
     const refs = this.planRefs(resolved.plan).filter((r) => r.player === defender);
     return this.state.players[defender].faceDown
       .filter((f) => {
-        if (f.card.name === 'Counterspell') return true;
+        if (f.card.name === 'Nullify') return true;
         return CARD_DEFS[f.card.name].needsLink && refs.some((r) => r.die === f.linkedDie);
       })
       .map((f) => f.card.id);
@@ -494,6 +619,13 @@ export class Match {
         break;
       case 'Jam':
         opp.jammed = true;
+        break;
+      case 'Overtime':
+        // The card already cost its action, so this makes it free in the end.
+        s.actionsLeft += 1;
+        break;
+      case 'Stall':
+        opp.stalled = true;
         break;
       case 'All In':
         s.allIn = true;
@@ -567,12 +699,15 @@ export class Match {
       revealedFaceDown: [p0.faceDown.map((f) => f.card), p1.faceDown.map((f) => f.card)],
     };
     s.lastResult = result;
+    s.pending = null;
     events.push({ type: 'roundEnded', result });
 
     if (loser === null) {
+      // A tie has no loser: no roulette, straight to the next round.
       s.phase = 'betweenRounds';
       return;
     }
+    s.players[loser].comeback = true;
     const lossesAfter = s.players[loser].losses + (s.allIn ? 2 : 1);
     s.roulette = { player: loser, chance: lossesToChance(lossesAfter), lossesAfter };
     s.phase = 'roulette';
@@ -586,6 +721,7 @@ export class Match {
     const me = s.players[player];
     const opp = s.players[other(player)];
     const pending = s.pending;
+    const cfg = roundConfig(s.round);
 
     return {
       you: player,
@@ -594,6 +730,10 @@ export class Match {
       target: s.target,
       active: s.active,
       firstPlayer: s.firstPlayer,
+      actionsLeft: s.phase === 'playing' || s.phase === 'response' ? s.actionsLeft : 0,
+      actionsPerTurn: cfg.actions,
+      turnCap: cfg.turnCap,
+      turnsTaken: [s.turnsTaken[0], s.turnsTaken[1]],
       me: {
         dice: me.dice.map((v, i) => (me.blind[i] ? null : v)),
         visibleDie: me.visibleDie,
@@ -603,6 +743,7 @@ export class Match {
         lockedAll: [...me.lockedAll],
         lockedOwner: [...me.lockedOwner],
         jammed: me.jammed,
+        canReroll: !me.rerolled,
       },
       opponent: {
         dice: opp.dice.map((v, i) => (i === opp.visibleDie ? v : null)),
@@ -619,7 +760,8 @@ export class Match {
         pending && other(pending.resolved.actor) === player
           ? {
               attackingCard: pending.resolved.card,
-              targets: this.planRefs(pending.resolved.plan),
+              // The defender only learns which of their own dice are aimed at.
+              targets: this.planRefs(pending.resolved.plan).filter((r) => r.player === player),
               options: pending.options.map((id) => {
                 const f = me.faceDown.find((x) => x.card.id === id)!;
                 return { cardId: id, name: f.card.name, linkedDie: f.linkedDie };

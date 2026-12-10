@@ -11,9 +11,11 @@ export interface UiState {
   selected: { cardId: number; down: boolean } | null;
   params: CardParams;
   link: number | null;
+  /** Dice ticked for the free reroll, or null while that panel is closed. */
+  rerolling: number[] | null;
 }
 
-export const freshUi = (): UiState => ({ selected: null, params: {}, link: null });
+export const freshUi = (): UiState => ({ selected: null, params: {}, link: null, rerolling: null });
 
 interface Ctx {
   game: Game;
@@ -53,7 +55,7 @@ export function render(root: HTMLElement, game: Game, ui: UiState, refresh: () =
       'header',
       { class: 'top' },
       h('h1', {}, 'Dice & Lies'),
-      h('p', { class: 'round' }, `Round ${v.round}, ${v.me.dice.length} dice each`),
+      h('p', { class: 'round' }, `Round ${v.round}, ${v.me.dice.length} dice each, ${v.actionsPerTurn} ${v.actionsPerTurn === 1 ? 'action' : 'actions'} per turn`),
       h('button', { class: 'ghost', onclick: ctx.newMatch }, 'New match'),
     ),
     h(
@@ -171,6 +173,7 @@ function mine(ctx: Ctx): HTMLElement {
     { class: 'seat mine' },
     seatHead('You', m.losses, m.jammed),
     h('div', { class: 'dice' }, ...m.dice.map((d, i) => slot(d, i, m, true))),
+    rerollBox(ctx),
     m.faceDown.length > 0
       ? h(
           'div',
@@ -195,6 +198,53 @@ function mine(ctx: Ctx): HTMLElement {
         : [h('p', { class: 'muted' }, 'No cards left.')]),
     ),
     cardPanel(ctx),
+  );
+}
+
+// ------------------------------------------------------------ free reroll
+
+/** Once per round, on your turn, no action needed. Only the die your opponent can see is public. */
+function rerollBox(ctx: Ctx): HTMLElement | null {
+  const { ui, v } = ctx;
+  if (!ctx.myTurn || !v.me.canReroll) return null;
+  const picks = ui.rerolling;
+
+  if (picks === null) {
+    return h(
+      'div',
+      { class: 'panel' },
+      h('p', {}, 'Free reroll: once per round, reroll any of your dice. It costs no action.'),
+      h('div', { class: 'btns' }, h('button', { onclick: () => { ui.rerolling = []; ctx.refresh(); } }, 'Free reroll…')),
+    );
+  }
+
+  const open = v.me.dice.map((_, i) => i).filter((i) => !v.me.lockedAll[i] && !v.me.lockedOwner[i]);
+  const toggle = (i: number) => {
+    ui.rerolling = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i].sort((a, b) => a - b);
+    ctx.refresh();
+  };
+  return h(
+    'div',
+    { class: 'panel' },
+    h('h3', {}, 'Free reroll'),
+    h('p', {}, `Pick the dice to reroll. Rerolling die ${v.me.visibleDie + 1} is public because your opponent sees it. Rerolling only hidden dice leaves no trace.`),
+    h(
+      'div',
+      { class: 'picker' },
+      ...open.map((i) =>
+        h(
+          'button',
+          { class: `opt${picks.includes(i) ? ' on' : ''}`, onclick: () => toggle(i) },
+          h('span', { class: 'optdie' }, die(v.me.dice[i], 'mini'), `Die ${i + 1}`),
+        ),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'btns' },
+      h('button', { class: 'primary', disabled: picks.length === 0, onclick: () => ctx.act({ type: 'reroll', player: YOU, dice: picks }) }, 'Reroll selected'),
+      h('button', { class: 'ghost', onclick: () => { ui.rerolling = null; ctx.refresh(); } }, 'Close'),
+    ),
   );
 }
 
@@ -375,8 +425,12 @@ function responseBody(ctx: Ctx, r: Respond): Child[] {
     }
   }
   buttons.push(h('button', { onclick: () => ctx.act({ type: 'respond', player: YOU }) }, 'Let it through'));
+  const question =
+    r.options.length > 0
+      ? 'Answer with a face-down card?'
+      : 'None of your face-down cards can answer this one.';
   return [
-    h('p', {}, `Opponent played ${r.attackingCard.name}${aimed}. Answer with a face-down card?`),
+    h('p', {}, `Opponent played ${r.attackingCard.name}${aimed}. ${question}`),
     timer(),
     h('div', { class: 'btns' }, ...buttons),
   ];
@@ -390,8 +444,9 @@ function status(ctx: Ctx): HTMLElement {
   switch (v.phase) {
     case 'playing':
       if (ctx.myTurn) {
+        const left = v.actionsLeft;
         body.push(
-          h('p', {}, 'Your turn. Play a card, set one face down, or pass.'),
+          h('p', {}, `Your turn, ${left} ${left === 1 ? 'action' : 'actions'} left (turn ${v.turnsTaken[YOU] + 1} of ${v.turnCap}). Play a card, set one face down, or pass.`),
           timer(),
           h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: () => ctx.act({ type: 'pass', player: YOU }) }, 'Pass')),
         );
@@ -484,8 +539,8 @@ function sidebar(game: Game): HTMLElement {
       'details',
       { class: 'rules' },
       h('summary', {}, 'How to play'),
-      h('p', {}, 'Each round, get your dice total as close to the target as you can. The closer player wins. The other player faces Fate Roulette, and the odds of elimination climb with every loss.'),
-      h('p', {}, 'On your turn, play a card, set one face down (up to 2), flip one, or pass. The round ends when both players pass in a row. Defenses go face down and guard one of your dice. You see all your dice and one of theirs.'),
+      h('p', {}, 'Each round, get your dice total as close to the target as you can. The closer player wins. The other player faces Fate Roulette, and the odds of elimination climb with every loss. A round loser draws 1 extra card next round.'),
+      h('p', {}, 'On your turn you have 1 to 3 actions, depending on the round. An action is playing a card, setting one face down (up to 2) or flipping one. You can pass any time. Once per round you can reroll any of your dice for free. Each turn has a 90 second clock, and each round has a turn limit. Defenses go face down and guard one of your dice. You see all your dice and one of theirs.'),
     ),
   );
 }

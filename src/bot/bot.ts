@@ -4,15 +4,18 @@ import type { Rng } from '../engine/rng';
 import type { Action, Card, CardCategory, CardName, CardParams, MatchView, PlayerId } from '../engine/types';
 
 const AVG = (DIE_SIDES + 1) / 2;
-/** After this many turns in one round the bot just passes, so rounds always end. */
-const MAX_TURNS_PER_ROUND = 6;
 /** Guesses for Double Agent, weighted toward the categories that show up most. */
 const CATEGORY_GUESSES: CardCategory[] = [
-  'manipulation', 'manipulation', 'sabotage', 'sabotage', 'defense', 'prediction', 'highrisk',
+  'manipulation', 'manipulation', 'sabotage', 'sabotage', 'defense', 'prediction', 'tempo', 'highrisk',
 ];
 
 const indices = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0);
+
+export interface BotOptions {
+  /** Chance (0 to 1) of setting a random card face down as a bluff when it has nothing better to do. */
+  bluff?: number;
+}
 
 interface Option {
   card: Card;
@@ -23,32 +26,27 @@ interface Option {
 /**
  * A simple opponent. It only ever sees a MatchView, the same information a
  * human player gets, so it cannot cheat. It estimates both totals, fixes its
- * own dice when it is far from the target, sets defenses, and mixes in some
- * sabotage, predictions and bluffs.
+ * own dice when it is far from the target (Loaded Dice when it gets it close),
+ * sets defenses, and mixes in some sabotage, predictions and random bluffs.
+ * The engine's turn cap guarantees rounds end, so the bot needs no limit of its own.
  */
 export class Bot {
-  private round = 0;
-  private turns = 0;
   private allInRound = 0;
+  private readonly bluff: number;
 
   constructor(
     readonly player: PlayerId,
     private readonly rng: Rng,
-  ) {}
+    options: BotOptions = {},
+  ) {
+    this.bluff = options.bluff ?? 0.2;
+  }
 
   /** The action this bot wants to take right now, or null when it is not its move. */
   choose(v: MatchView): Action | null {
     if (v.phase === 'response') return v.respond ? this.answer(v) : null;
     if (v.phase !== 'playing' || v.active !== this.player) return null;
-
-    if (v.round !== this.round) {
-      this.round = v.round;
-      this.turns = 0;
-    }
-    this.turns += 1;
-    const pass: Action = { type: 'pass', player: this.player };
-    if (this.turns > MAX_TURNS_PER_ROUND) return pass;
-    return this.turn(v) ?? pass;
+    return this.turn(v) ?? { type: 'pass', player: this.player };
   }
 
   private turn(v: MatchView): Action | null {
@@ -80,7 +78,21 @@ export class Bot {
     const hidden = indices(opp.dice.length).filter((i) => i !== opp.visibleDie);
     const hiddenOpen = hidden.filter((i) => !opp.lockedAll[i]);
 
-    // 1. Far from the target: use the card that moves the total closest.
+    // 0. Overtime pays for itself, so use it when more cards are waiting.
+    const overtime = find('Overtime');
+    if (overtime && v.actionsLeft === 1 && options.length >= 3 && chance(0.5)) return act(overtime);
+
+    // 1. The free reroll costs no action: use it when it should help.
+    if (me.canReroll && dist >= 3) {
+      let best: { gain: number; die: number } | null = null;
+      for (const i of free) {
+        const gain = dist - Math.abs(total - (me.dice[i] as number) + AVG - v.target);
+        if (gain >= 1.5 && (best === null || gain > best.gain)) best = { gain, die: i };
+      }
+      if (best) return { type: 'reroll', player: this.player, dice: [best.die] };
+    }
+
+    // 2. Far from the target: use the card that moves the total closest.
     if (!me.jammed && dist >= 2) {
       const fixes: Array<{ gain: number; action: Action }> = [];
       const loaded = find('Loaded Dice');
@@ -108,11 +120,11 @@ export class Bot {
       if (fixes.length > 0) return fixes[0].action;
     }
 
-    // 2. Set a defense face down.
+    // 3. Set a defense face down.
     const defense = me.hand.find((c) => CARD_DEFS[c.name].category === 'defense');
     if (defense && me.faceDown.length < MAX_FACE_DOWN && chance(0.75)) return this.setDown(defense, v);
 
-    // 3. High-risk cards, only when the odds look right.
+    // 4. High-risk cards, only when the odds look right.
     const fateSwap = find('Fate Swap');
     if (fateSwap && dist - oppDist >= 3 && chance(0.7)) return act(fateSwap);
     const allIn = find('All In');
@@ -125,7 +137,7 @@ export class Bot {
     const chaos = find('Chaos');
     if (chaos && dist >= 3 && chance(0.5)) return act(chaos);
 
-    // 4. Predictions.
+    // 5. Predictions.
     const fortune = find('Fortune');
     if (fortune && chance(0.7)) return act(fortune, { call: oppTotal > v.target ? 'above' : 'below' });
     const read = find('Read');
@@ -135,7 +147,7 @@ export class Bot {
     const agent = find('Double Agent');
     if (agent && chance(0.8)) return act(agent, { category: rng.pick(CATEGORY_GUESSES) });
 
-    // 5. Sabotage, mostly when the opponent looks close to the target.
+    // 6. Sabotage, mostly when the opponent looks close to the target.
     if (oppDist <= 3) {
       const curse = find('Curse');
       if (curse && !opp.lockedAll[opp.visibleDie] && chance(0.7)) return act(curse, { target: opp.visibleDie });
@@ -148,9 +160,11 @@ export class Bot {
     }
     const jam = find('Jam');
     if (jam && chance(0.4)) return act(jam);
+    const stall = find('Stall');
+    if (stall && v.actionsPerTurn >= 2 && chance(0.4)) return act(stall);
 
-    // 6. Sometimes set a random card face down as a bluff.
-    if (me.faceDown.length < MAX_FACE_DOWN && me.hand.length > 0 && chance(0.2)) {
+    // 7. Sometimes set a random card face down as a bluff.
+    if (me.faceDown.length < MAX_FACE_DOWN && me.hand.length > 0 && chance(this.bluff)) {
       return this.setDown(rng.pick(me.hand), v);
     }
 
@@ -171,11 +185,11 @@ export class Bot {
   private answer(v: MatchView): Action {
     const r = v.respond!;
     const hold = { type: 'respond' as const, player: this.player };
-    const counter = r.options.find((o) => o.name === 'Counterspell');
-    const onDie = r.options.filter((o) => o.name !== 'Counterspell');
+    const nullify = r.options.find((o) => o.name === 'Nullify');
+    const onDie = r.options.filter((o) => o.name !== 'Nullify');
     const heavy = r.attackingCard.name === 'All In' || r.attackingCard.name === 'Fate Swap';
 
-    if (counter && (heavy || this.rng.next() < 0.5)) return { ...hold, use: counter.cardId };
+    if (nullify && (heavy || this.rng.next() < 0.5)) return { ...hold, use: nullify.cardId };
 
     if (onDie.length > 0 && this.rng.next() < 0.85) {
       const pick = this.rng.pick(onDie);
@@ -186,7 +200,7 @@ export class Bot {
       return { ...hold, use: pick.cardId, redirectTo: this.rng.pick(calm.length > 0 ? calm : spots) };
     }
 
-    if (counter && this.rng.next() < 0.3) return { ...hold, use: counter.cardId };
+    if (nullify && this.rng.next() < 0.3) return { ...hold, use: nullify.cardId };
     return hold;
   }
 }
