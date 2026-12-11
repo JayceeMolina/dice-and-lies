@@ -117,8 +117,8 @@ const GLASS_PALETTES = {
   full: { o: INK, w: '#ffffff', g: '#c9e6ff', l: '#f2a33a', d: '#c9731c' },
   /** A drained glass: clear all the way down. */
   empty: { o: INK, w: '#ffffff', g: '#c9e6ff', l: '#c9e6ff', d: '#9fc4e6' },
-  /** The spiked glass: a sickly green drink. */
-  spiked: { o: INK, w: '#ffffff', g: '#c9e6ff', l: '#6fe08a', d: '#2f9c55' },
+  /** The glass that is one too many: the same drink, but a hot red. */
+  limit: { o: INK, w: '#ffffff', g: '#c9e6ff', l: '#ff6b5e', d: '#c2352f' },
 } as const;
 
 export type GlassKind = keyof typeof GLASS_PALETTES;
@@ -178,7 +178,7 @@ function draw(grid: string[], palette: Palette, label: string): SVGSVGElement {
   return svg;
 }
 
-/** A shot glass: full, drained, or the spiked one. */
+/** A shot glass: full, drained, or the one that is one too many. */
 export function glassSprite(kind: GlassKind, label = ''): SVGSVGElement {
   const svg = draw(SPRITES.glass, GLASS_PALETTES[kind], label);
   svg.classList.add('glass-sprite', kind);
@@ -239,4 +239,29 @@ export function avatarSprite(id: number, label = ''): SVGSVGElement {
   const svg = draw(avatarGrid(safe), AVATAR_PALETTES[safe], label);
   svg.classList.add('avatar-sprite');
   return svg;
+}
+
+/** One coloured square of a pixel picture. */
+export interface Pixel {
+  x: number;
+  y: number;
+  color: string;
+}
+
+/**
+ * An avatar as plain pixels, for drawing it somewhere other than the page (the 3D table paints it
+ * onto a canvas). Same picture as `avatarSprite`, with transparent squares left out.
+ */
+export function avatarPixels(id: number): { width: number; height: number; pixels: Pixel[] } {
+  const safe = Number.isInteger(id) && id >= 0 && id < AVATAR_COUNT ? id : 0;
+  const grid = avatarGrid(safe);
+  const palette = AVATAR_PALETTES[safe];
+  const pixels: Pixel[] = [];
+  grid.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const color = palette[row[x]];
+      if (row[x] !== '.' && color) pixels.push({ x, y, color });
+    }
+  });
+  return { width: grid[0].length, height: grid.length, pixels };
 }

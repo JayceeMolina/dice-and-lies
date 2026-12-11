@@ -9,6 +9,7 @@ import type { Shot } from './text';
 import { guideIsOpen, toggleGuide } from './guide';
 import { avatarSprite, categorySprite, glassSprite } from './sprites';
 import { odds, type FeedEntry } from './text';
+import { setTable3d, stageFor, table3dBroken, table3dEnabled } from '../table3d/stage';
 
 /** What you have selected on screen. Lives only in the browser, never in the engine. */
 export interface UiState {
@@ -81,6 +82,13 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
         { class: 'ghost', onclick: () => { toggleGuide(); refresh(); } },
         guideIsOpen() ? 'Hide card guide' : 'Card guide',
       ),
+      table3dEnabled() && table3dBroken()
+        ? h('button', { class: 'ghost', disabled: true, title: 'This browser cannot draw the 3D table. The flat table works the same.' }, '3D table: unavailable')
+        : h(
+            'button',
+            { class: 'ghost', title: 'Show or hide the 3D table', onclick: () => { setTable3d(!table3dEnabled()); refresh(); } },
+            table3dEnabled() ? '3D table: on' : '3D table: off',
+          ),
       online ? h('span', { class: 'room-chip', title: 'Room code' }, `Room ${online.room}`) : null,
       online
         ? h('button', { class: 'ghost', onclick: online.leave }, 'Leave game')
@@ -90,7 +98,7 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
     h(
       'main',
       { class: 'table' },
-      h('div', { class: 'layout' }, table(ctx), h('div', { class: 'felt' }, opponent(ctx), centre(ctx), mine(ctx))),
+      h('div', { class: 'layout' }, table(ctx), h('div', { class: 'felt' }, stageFor(v, { myName: ctx.myName, oppName: ctx.oppName, oppAvatar: online?.opponent?.avatar }), opponent(ctx), centre(ctx), mine(ctx))),
     ),
   );
 }
@@ -126,14 +134,15 @@ function slot(value: number | null, i: number, seat: Seat, mineSeat: boolean): H
 }
 
 /**
- * Drink Roulette progress: six glasses. Each loss drains one, and the last glass is the spiked one.
- * The number beside them is the chance of being knocked out on the next loss.
+ * Tolerance meter: six glasses. Each loss drains one, so a full glass is tolerance you still have. The
+ * last glass is the limit. The number beside them is the chance that the next shot is one too many.
  */
 function shots(losses: number): HTMLElement {
   const next = Math.min(losses + 1, 6);
   return h(
     'div',
-    { class: 'shots', label: `Drink Roulette: ${losses} of 6 glasses drained` },
+    { class: 'shots', label: `Tolerance: ${Math.max(0, 6 - losses)} of 6 left` },
+    h('span', { class: 'tol' }, 'Tolerance'),
     h(
       'ol',
       { class: 'glasses' },
@@ -142,13 +151,13 @@ function shots(losses: number): HTMLElement {
           'li',
           {
             class: n <= losses ? 'gone' : n === next ? 'next' : '',
-            title: `Loss ${n}: ${odds(lossesToChance(n))} chance of being knocked out`,
+            title: `Shot ${n}: ${odds(lossesToChance(n))} chance of passing out`,
           },
-          glassSprite(n <= losses ? 'empty' : n === 6 ? 'spiked' : 'full'),
+          glassSprite(n <= losses ? 'empty' : n === 6 ? 'limit' : 'full'),
         ),
       ),
     ),
-    h('span', { class: 'odds' }, losses >= 6 ? 'Out' : `Next loss: ${odds(lossesToChance(next))}`),
+    h('span', { class: 'odds' }, losses >= 6 ? 'Out' : `Next shot: ${odds(lossesToChance(next))}`),
   );
 }
 
@@ -539,8 +548,8 @@ function status(ctx: Ctx): HTMLElement {
             'p',
             {},
             n === 1
-              ? `${who} the last glass, and it is spiked.`
-              : `${who} a shot. One of these ${n} glasses is spiked (${odds(v.roulette.chance)}).`,
+              ? `${who} a shot with no tolerance left, so passing out is certain.`
+              : `${who} a shot. Tolerance check: one of these ${n} glasses is one too many (${odds(v.roulette.chance)}).`,
           ),
           h('div', { class: 'tray-glasses' }, ...Array.from({ length: n }, () => h('span', { class: 'glass' }, glassSprite('full')))),
           canPress
@@ -635,26 +644,26 @@ function shotElapsed(ui: UiState, shot: Shot, room?: string): number | null {
  * The glasses after a shot. Which glass was drunk is only for show: the engine decides the outcome,
  * and here we just draw the tray so the result is easy to read. While `elapsed` is a number the shot
  * is still playing: the glasses shuffle all looking the same, one lifts, tips, and only then shows
- * whether it was the spiked one. Once it is null, or if the person prefers reduced motion, the
+ * whether it was the one too many. Once it is null, or if the person prefers reduced motion, the
  * finished tray is shown at once.
  */
 function shotReveal(shot: Shot, elapsed: number | null): HTMLElement {
   const n = Math.max(1, Math.round(1 / shot.chance));
   const picked = (shot.round * 3 + shot.player) % n;
-  const spiked = shot.eliminated ? picked : (picked + 1) % n;
+  const limit = shot.eliminated ? picked : (picked + 1) % n;
   const animating = elapsed !== null;
   return h(
     'div',
     {
       class: `tray-glasses revealed ${shot.eliminated ? 'ko' : 'safe'}${animating ? ' anim' : ''}`,
-      label: shot.eliminated ? 'The spiked glass was drunk' : 'The shot was safe',
+      label: shot.eliminated ? 'That shot was one too many' : 'The shot was held',
     },
     ...Array.from({ length: n }, (_, i) =>
       h(
         'span',
         { class: `glass${i === picked ? ' picked' : ' dim'}` },
         animating ? h('span', { class: 'pre' }, glassSprite('full')) : null,
-        h('span', { class: 'post' }, glassSprite(i === spiked ? 'spiked' : i === picked ? 'empty' : 'full')),
+        h('span', { class: 'post' }, glassSprite(i === limit ? 'limit' : i === picked ? 'empty' : 'full')),
       ),
     ),
   );

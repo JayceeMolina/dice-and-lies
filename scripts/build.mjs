@@ -25,8 +25,12 @@ for (const file of walk(src)) {
     fileName: file,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, isolatedModules: true },
   });
-  // Browsers need file extensions on relative imports; the source leaves them off.
-  const code = outputText.replace(/(\bfrom\s+['"])(\.{1,2}\/[^'"]+)(['"])/g, '$1$2.js$3');
+  // Browsers need file extensions on relative imports (static and dynamic); the source leaves them off.
+  // The one outside library, three.js, is copied below and loaded from our own server.
+  const code = outputText
+    .replace(/(\bfrom\s+['"])(\.{1,2}\/[^'"]+)(['"])/g, '$1$2.js$3')
+    .replace(/(\bimport\(\s*['"])(\.{1,2}\/[^'"]+)(['"]\s*\))/g, '$1$2.js$3')
+    .replace(/(\bfrom\s+)['"]three['"]/g, "$1'/vendor/three/three.module.js'");
   const target = join(out, relative(src, file).replace(/\.ts$/, '.js'));
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, code);
@@ -34,4 +38,11 @@ for (const file of walk(src)) {
 }
 
 cpSync(join(root, 'web'), out, { recursive: true });
+
+// three.js: only the two files the browser needs, plus its license (MIT asks for it to travel with the code).
+const three = join(root, 'node_modules', 'three');
+const vendor = join(out, 'vendor', 'three');
+mkdirSync(vendor, { recursive: true });
+for (const name of ['three.module.js', 'three.core.js']) cpSync(join(three, 'build', name), join(vendor, name));
+cpSync(join(three, 'LICENSE'), join(vendor, 'LICENSE.txt'));
 console.log(`Built ${files} scripts and the page into dist/.`);

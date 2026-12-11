@@ -79,12 +79,13 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .badge { padding: .05rem .55rem; border: 2px solid var(--cranberry); border-radius: 6px; color: #ffb3c1; font: 700 .85rem var(--pixel); }
 
 /* Drink Roulette progress: six glasses. */
-.shots { display: flex; align-items: center; gap: .6rem; margin-left: auto; }
+.shots { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; margin-left: auto; }
+.tol { font-size: .9rem; color: var(--muted); }
 .glasses { display: flex; gap: .3rem; list-style: none; margin: 0; padding: 0; }
 .glasses li { width: 1.35rem; opacity: .9; }
 .glasses li.gone { opacity: .45; }
 .glasses li.next { transform: translateY(-3px); filter: drop-shadow(0 3px 0 var(--amber)); opacity: 1; }
-.odds { font-size: .9rem; color: var(--amber); }
+.odds { font-size: .9rem; color: var(--amber); white-space: nowrap; }
 
 .total { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .7rem; margin: .2rem 0 .9rem; color: var(--muted); }
 .total strong { font-size: 2rem; color: var(--amber); line-height: 1; text-shadow: 2px 2px 0 var(--ink); }
@@ -133,7 +134,7 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .result .final { font-weight: 700; color: var(--amber); }
 
 /* Drink Roulette tray. While a shot plays (.anim) the glasses all look the same and shuffle, one lifts and
-   tips, and only then does it show whether it was the spiked one. --el is how far into the animation we
+   tips, and only then does it show whether it was the one too many. --el is how far into the animation we
    already are, so a redraw in the middle carries on instead of starting over. */
 .tray-glasses { --hop: 1; display: flex; flex-wrap: nowrap; justify-content: center; gap: .6rem; margin: .8rem 0 1rem; padding: 1rem .8rem .8rem; background: var(--wood); border: 3px solid var(--ink); border-radius: 12px; box-shadow: inset 0 -5px 0 var(--wood-dark); }
 .glass { position: relative; display: block; flex: 0 1 2.6rem; min-width: 0; }
@@ -181,6 +182,15 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
   .after-slot.anim .shot-wait { display: block; animation: hide 1ms linear calc(2900ms - var(--el)) both; }
 }
 @media (max-width: 520px) { .result th, .result td { padding: .3rem .2rem; } .result table { font-size: .95rem; } .tray-glasses { --hop: .45; gap: .4rem; padding-inline: 1rem; } }
+
+/* The 3D table. It is a picture of the same game, so it is hidden from screen readers and costs nothing if it is off. */
+.stage {
+  position: relative; margin: -.1rem -.1rem 1.1rem; border: 3px solid var(--ink); border-radius: 10px; overflow: hidden;
+  aspect-ratio: 21 / 10; min-height: 11rem; max-height: 25rem;
+  background: radial-gradient(ellipse at 50% 30%, #4a2d6b, var(--ink) 78%); box-shadow: 0 4px 0 var(--ink);
+}
+.stage canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+@media (max-width: 520px) { .stage { aspect-ratio: 4 / 3; margin-inline: 0; } }
 
 /* Hand */
 .row { display: flex; flex-wrap: wrap; gap: .8rem; align-items: stretch; margin-top: 1rem; }

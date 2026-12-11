@@ -2,11 +2,11 @@
 
 A 1v1 browser dice strategy game of luck, hidden cards, bluffing and elimination.
 
-Each round, both players roll dice and try to land closest to a random target number. Cards let you change your dice, sabotage your opponent, predict outcomes and set face-down traps. The round's loser takes a shot of **Drink Roulette**, and the odds of elimination climb with every loss.
+Each round, both players roll dice and try to land closest to a random target number. Cards let you change your dice, sabotage your opponent, predict outcomes and set face-down traps. The round's loser takes a shot of **Drink Roulette**, and the odds of passing out climb with every loss, because each shot lowers your tolerance.
 
 ## Status
 
-The rules engine is done and tested. You can play a full match against a simple bot, or play a friend on the same Wi-Fi, in a 2D pixel-art style with an animated Drink Roulette.
+The rules engine is done and tested. You can play a full match against a simple bot, or play a friend on the same Wi-Fi, in a pixel-art style with a 3D table and an animated Drink Roulette.
 
 | Step | What | State |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ The rules engine is done and tested. You can play a full match against a simple 
 | 2 | Playable 2D version against a simple bot | Done |
 | 3 | 2D art pass and Drink Roulette animation | Done |
 | 4 | 1v1 with a friend on the same Wi-Fi (no accounts) | Done |
-| 5 | A simple 3D table (three.js, vetted like any package) | Next |
+| 5 | A simple 3D table (three.js, vetted like any package) | Done |
 | 6 | Internet play from a free host | Planned |
 
 Later: a balance simulator (bot vs bot over thousands of matches).
@@ -33,6 +33,10 @@ npm run check:safe
 ```
 
 Press Ctrl+C to stop the server.
+
+### The 3D table
+
+Above the play area there is a small 3D table: felt and wood under a lamp, tumbling pixel dice, the target chip, your face-down cards, and each player's **tolerance** as a row of glasses (one tips over for every loss). Your opponent sits across as a cardboard cut-out with the picture they chose. It is a picture of the same game: it is drawn only from what the page already shows you, so hidden dice stay as "?" and it never decides anything. The **3D table** button in the header turns it off, and the flat table works exactly the same if your browser cannot do 3D. It is built with three.js, which is bundled with the game, and no models or images are downloaded.
 
 ### Play a friend on the same Wi-Fi
 
@@ -68,6 +72,10 @@ src/net/
   feed.ts       turns engine events into the public feed and the latest shot
   limits.ts     simple per-address rate limiter
   *.test.ts     tests for all of the above (privacy, spoofing, limits, timers)
+src/table3d/
+  layout.ts     the table as plain numbers: where things sit, how a die lands, how a toss moves (tested)
+  scene.ts      the three.js scene: cloth, rim, dice, chip, cards, glasses, cut-out (loaded only when needed)
+  stage.ts      puts the canvas on the page, loads the scene late, falls back to the flat table
 src/ui/
   main.ts       starts the page: lobby, bot game or online game
   lobby.ts      name, picture, host or join by code, the waiting screen
@@ -82,7 +90,7 @@ src/ui/
   dom.ts        tiny element builder
 web/            index.html, styles.css and the bundled font, copied into dist/ by the build
 scripts/
-  build.mjs     compiles src/ to dist/ with TypeScript (no extra packages)
+  build.mjs     compiles src/ to dist/ with TypeScript, and copies the two three.js files and its license into dist/vendor
   server.mjs    the game server: serves dist/ and runs rooms for two players (Node's own http, no packages)
   safety-check.mjs   dependency safety check
 RULES.md        the rules as the engine implements them
@@ -124,4 +132,4 @@ timer.sync();
 - **Clock:** 90 seconds per turn, refreshed every turn. On timeout the turn passes.
 - **Face-down cards:** as many as you like. A defense flips only to answer an offensive card. Any other card can be played from face down later for one action, or left as a bluff. Die-specific defenses are secretly linked to one of your dice.
 - **Scoring:** the lowest distance to the target wins. A tie means no loser and the next round starts.
-- **Drink Roulette:** the loser takes a shot from a tray of glasses and one glass is spiked. The tray starts with 6 glasses and loses one for each loss, so the chance of being knocked out is 1/6, 1/5, 1/4, 1/3, 1/2, then certain. The loser draws 1 extra card next round.
+- **Drink Roulette:** a check of your tolerance. The loser takes a shot, and one glass on the tray is the one too many. Each loss lowers your tolerance by a glass, so the chance of passing out is 1/6, 1/5, 1/4, 1/3, 1/2, then certain. The loser draws 1 extra card next round.

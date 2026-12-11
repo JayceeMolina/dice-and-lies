@@ -13,7 +13,7 @@ export const guideIsOpen = (): boolean => open;
 const BASICS: Array<[string, string]> = [
   [
     'Winning a round',
-    'Get your dice total closest to the target. The closer player wins. The other player takes a shot of Drink Roulette: one glass on the tray is spiked, and every loss takes a glass away, so the odds of being knocked out climb.',
+    'Get your dice total closest to the target. The closer player wins. The other player takes a shot of Drink Roulette, a check of their tolerance. Every loss lowers it, so the chance of passing out climbs from 1 in 6 to certain.',
   ],
   [
     'Face-down cards',

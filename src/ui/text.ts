@@ -5,7 +5,7 @@ export function odds(chance: number): string {
   return chance >= 1 ? 'certain' : `1 in ${Math.round(1 / chance)}`;
 }
 
-/** One Drink Roulette shot. Public by design: both players see the glasses and the result. */
+/** One Drink Roulette shot: a check of the player's tolerance. Public by design: both players see the glasses and the result. */
 export interface Shot {
   /** Counts up, so the screen can tell a new shot from one it has already animated. */
   id: number;
@@ -21,9 +21,7 @@ export interface Shot {
  */
 export function shotNotice(shot: Shot, you: PlayerId): string {
   const who = shot.player === you ? 'You' : 'Opponent';
-  const fate = shot.eliminated
-    ? `drank the spiked glass and ${shot.player === you ? 'were' : 'was'} knocked out`
-    : 'took the shot and survived';
+  const fate = shot.eliminated ? 'took the shot and passed out' : 'took the shot and held it';
   return `Drink Roulette (${odds(shot.chance)}): ${who} ${fate}.`;
 }
 

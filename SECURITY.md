@@ -29,7 +29,19 @@ Playing a friend needs a small server. It uses only Node's built-in `http` modul
 - **Static files.** Only files in `dist/` with known extensions are served, paths are checked against traversal, and the server's own code is never served. Responses carry a Content Security Policy (including `frame-ancestors 'none'`), `X-Frame-Options: DENY` and `nosniff`.
 - **Storage.** The browser keeps your name and picture in local storage and the current room in session storage. Nothing is sent anywhere except to the game server you opened.
 
-## 3. Checks you can run
+## 3. The 3D table (three.js)
+
+three.js is the only library that ships in the game. It was vetted before it was added, and it is held to the same rules as everything else.
+
+- **Who and what:** `three` 0.187.0, MIT license, published on npm by its author (mrdoob) and the core maintainer (mugen87), source at github.com/mrdoob/three.js. It had been out for six weeks when it was added, has **no dependencies** and **no install scripts**, and its build contains no `eval` or `new Function`.
+- **Pinned and checked:** the exact version is in `package.json` and `package-lock.json` with its sha512 hash, and `npm run check:safe` fails on any change. Its matching types, `@types/three` 0.187.0 (MIT), are a development-only package that never ships and never runs. It brings six small development-only packages with it (all MIT or Apache-2.0, none with install scripts).
+- **Served from our own server:** `npm run build` copies just `three.module.js`, `three.core.js` and its `LICENSE.txt` into `dist/vendor/three/`. Nothing is loaded from a CDN, so the Content Security Policy is unchanged (`script-src 'self'`) and still blocks every outside connection.
+- **No files, no network from the 3D code:** the scene is built from boxes and cylinders with small textures drawn on canvases in code. We do not use any of three.js's loaders, so there are no model or image files and nothing to download.
+- **Only what the screen shows:** the 3D table is drawn from the same player view as the rest of the page. A hidden die is a plain "?" cube, and the way it lies on the table is chosen from its place and the round, never from its number.
+- **If it fails:** a browser without WebGL, a lost graphics context, or the player's own switch simply leaves the flat table. The 3D code is only fetched when a game starts. It runs at a low internal resolution and only draws when something moves.
+- **Updating it:** treat a three.js update like any other package. Let Dependabot propose it, wait the 7 days, read the changelog, run `npm ci` and `npm run check:safe`, and look at the table in a browser before merging.
+
+## 4. Checks you can run
 
 ```bash
 npm run check:safe   # lockfile in sync, exact pins, official source, integrity hashes, allowed licenses, no unreviewed install scripts, no known vulnerabilities
@@ -39,7 +51,7 @@ npm run typecheck    # code errors
 
 Run `npm run check:safe` after any package change. If it fails, do not ignore it: tell Claude what it printed.
 
-## 4. Habits that keep you safe
+## 5. Habits that keep you safe
 
 - Do not run `npm audit fix --force`. It can pull in big unreviewed upgrades. Ask first.
 - Do not paste terminal commands from websites, chats or videos into your computer unless you know what they do. Ask first.
@@ -49,21 +61,21 @@ Run `npm run check:safe` after any package change. If it fails, do not ignore it
 - Keep the repo private until you decide to release.
 - Never commit passwords, tokens or `.env` files. If one is committed by accident, treat it as leaked: revoke it, do not just delete it.
 
-## 5. Free
+## 6. Free
 
 - Every tool and library used is free and open source.
 - Art, 3D models, textures, fonts and sounds must be **CC0 / public domain** (for example Kenney, Poly Haven, ambientCG, Quaternius) or **SIL Open Font License** fonts. No paid assets and no trials.
 - Playing over the same Wi-Fi costs nothing. Internet play, when we get there, will use a free tier only, and nothing is added that needs a credit card.
 
-## 6. Legal
+## 7. Legal
 
 - **Code licenses:** dependencies must be MIT, ISC, Apache-2.0, BSD or similar. `check:safe` enforces this. MPL-2.0 is allowed only for development tools that never ship in the game.
-- **Shipping notices:** MIT, BSD and Apache code that gets bundled into the released game requires keeping its copyright and license text. Generate a `THIRD_PARTY_NOTICES.txt` from the shipped packages before release.
+- **Shipping notices:** MIT, BSD and Apache code that gets bundled into the released game requires keeping its copyright and license text. The three.js license is copied next to it in `dist/vendor/three/LICENSE.txt` by the build. Generate a `THIRD_PARTY_NOTICES.txt` from the shipped packages before release.
 - **Assets:** keep a note of where each asset came from, its license and its URL in `ASSETS.md`.
 - **Art style references:** the look (chunky outlined panels, pixel font, swirling background, felt table) is a general style, which nobody owns. Specific characters, mascots, card designs, logos, layouts and palettes from other games are not copied, and screenshots of other games are never added to the repo. When art is added, make it from scratch or take it from CC0 sources.
 - **No copied material:** no art, card designs, names, logos or sounds from other games. Rules and mechanics are ideas, but names and art are not. Avoid names that belong to well-known games. (The defense card was renamed from "Counterspell", a Magic: The Gathering card and a D&D spell, to "Nullify".)
 - **No real gambling:** Drink Roulette is fictional. There is no real money, no prizes, no purchases of random items, and no way to cash out. Adding any of these changes the legal picture completely.
-- **Age ratings:** the game shows cartoon shot glasses and a chance-based "knocked out" mechanic. App stores may rate alcohol and simulated gambling themes higher, and some will not allow it in a game aimed at children. Keep the art cartoonish, never show real brands or real drinking, and check each store's rating questionnaire before publishing. Check each store's rating questionnaire before publishing.
+- **Age ratings:** the game shows cartoon shot glasses and a chance-based "passing out" mechanic. App stores may rate alcohol and simulated gambling themes higher, and some will not allow it in a game aimed at children. Keep the art cartoonish, never show real brands or real drinking, and check each store's rating questionnaire before publishing.
 - **The name:** "Dice & Lies" needs a trademark search before any public release. Similar names exist. The old working name "LUCKBOUND" is retired and should not appear anywhere.
 - **Online play:** collecting player accounts, chat or analytics brings privacy law (GDPR, COPPA for children). Collect the minimum. Today there are no accounts and nothing is stored on the server after a room closes. Decide this again before putting a server on the internet.
 - **Project license:** `package.json` says `UNLICENSED`, meaning nobody else may reuse the code. Change it deliberately if you open-source later.

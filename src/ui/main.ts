@@ -6,6 +6,7 @@ import { renderLobby, renderWaiting, type LobbyState } from './lobby';
 import { OnlineGame } from './online';
 import type { Profile } from '../net/protocol';
 import { freshUi, render } from './view';
+import { releaseStage, whenTable3dBreaks } from '../table3d/stage';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing #app element.');
@@ -56,6 +57,7 @@ function toLobby(message = ''): void {
   stopCurrent();
   saveSession(null);
   mode = { kind: 'lobby' };
+  releaseStage();
   ui = freshUi();
   lobby.message = message;
   lobby.busy = false;
@@ -117,6 +119,7 @@ async function startJoining(code: string, profile: Profile): Promise<void> {
 }
 
 mountGuide();
+whenTable3dBreaks(draw);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && guideIsOpen()) {
     toggleGuide();

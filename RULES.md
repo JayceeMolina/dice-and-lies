@@ -96,7 +96,7 @@ So nobody loses track of what just happened, a rail on the left of the board lis
 
 - Your distance is |dice total - target|, reduced by Read and Fortune rewards (never below 0).
 - Lowest distance wins the round. A **tie has no loser**: no roulette, straight to the next round.
-- The loser's count of losses goes up by 1 (2 with All In) and they take a shot: one glass on the tray is spiked, so the chance of being knocked out is **1/6, 1/5, 1/4, 1/3, 1/2, then certain**.
+- The loser's count of losses goes up by 1 (2 with All In) and they take a shot. This is a check of their **tolerance**: one glass on the tray is the one too many, and every loss lowers tolerance by one glass, so the chance of passing out is **1/6, 1/5, 1/4, 1/3, 1/2, then certain**. Nobody tampers with a drink. It is only how much you can take.
 - The loser then draws 1 extra card next round.
 
 ## Playing online (two people)
