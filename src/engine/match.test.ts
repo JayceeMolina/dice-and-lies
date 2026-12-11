@@ -73,7 +73,7 @@ describe('config', () => {
     expect(roundConfig(12).turnCap).toBe(7);
   });
 
-  it('follows the Fate Roulette table', () => {
+  it('follows the Drink Roulette table', () => {
     expect([1, 2, 3, 4, 5, 6].map(lossesToChance)).toEqual([1 / 6, 1 / 5, 1 / 4, 1 / 3, 1 / 2, 1]);
     expect(lossesToChance(8)).toBe(1);
   });
@@ -336,7 +336,7 @@ describe('turn cap', () => {
 
 // --------------------------------------------------------------- roulette
 
-describe('Fate Roulette', () => {
+describe('Drink Roulette', () => {
   it('eliminates a player who reaches six losses', () => {
     const m = setup();
     m.state.players[1].losses = 5;

@@ -2,18 +2,20 @@
 
 A 1v1 browser dice strategy game of luck, hidden cards, bluffing and elimination.
 
-Each round, both players roll dice and try to land closest to a random target number. Cards let you change your dice, sabotage your opponent, predict outcomes and set face-down traps. The round's loser faces **Fate Roulette**, and the odds of elimination climb with every loss.
+Each round, both players roll dice and try to land closest to a random target number. Cards let you change your dice, sabotage your opponent, predict outcomes and set face-down traps. The round's loser takes a shot of **Drink Roulette**, and the odds of elimination climb with every loss.
 
 ## Status
 
-The rules engine is done and tested, and you can play a full match against a simple bot in your browser (2D, no art yet).
+The rules engine is done and tested. You can play a full match against a simple bot, or play a friend on the same Wi-Fi, in a 2D pixel-art style with an animated Drink Roulette.
 
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Rules engine in plain TypeScript, with tests | Done |
 | 2 | Playable 2D version against a simple bot | Done |
-| 3 | 3D table and art direction | Next |
-| 4 | Online 1v1 | Planned |
+| 3 | 2D art pass and Drink Roulette animation | Done |
+| 4 | 1v1 with a friend on the same Wi-Fi (no accounts) | Done |
+| 5 | A simple 3D table (three.js, vetted like any package) | Next |
+| 6 | Internet play from a free host | Planned |
 
 Later: a balance simulator (bot vs bot over thousands of matches).
 
@@ -22,14 +24,26 @@ Later: a balance simulator (bot vs bot over thousands of matches).
 Needs Node 22.12 or newer.
 
 ```bash
-npm ci            # installs exactly what package-lock.json says (no install scripts run)
-npm run play      # builds the game and serves it at http://localhost:5173
-npm test          # run the engine, timer and bot tests
+npm ci              # installs exactly what package-lock.json says (no install scripts run)
+npm run play        # builds the game and serves it at http://localhost:5173 (this computer only)
+npm run play:lan    # same, but a phone on your Wi-Fi can join too (see below)
+npm test            # run the engine, bot, network and UI tests
 npm run typecheck
 npm run check:safe
 ```
 
-`npm run play` only serves the game on your own computer (127.0.0.1), and the page's Content Security Policy blocks every outside connection. Press Ctrl+C to stop it.
+Press Ctrl+C to stop the server.
+
+### Play a friend on the same Wi-Fi
+
+1. On the computer, run `npm run play:lan`. It prints one or more addresses, such as `http://192.168.1.20:5173`.
+2. Open `http://localhost:5173` on the computer and choose a name and a picture. Press **Host a game**. A 4-letter room code appears.
+3. On the phone (same Wi-Fi), open the address that was printed. Choose a name and picture, type the room code and press **Join**.
+4. The loser of each round presses **Take the shot**. Both players press the button to start the next round.
+
+You can also open two browser windows on the computer to try it alone. If the phone cannot connect, check that both are on the same Wi-Fi (not a guest network that isolates devices) and that the computer's firewall allows Node. `play:lan` lets anyone on the network open the page, so use it on a network you trust and stop it when you are done. The page's Content Security Policy only allows connections back to the server it came from.
+
+See `SECURITY.md` for the safety, cost and legal rules and `RULES.md` for the full rules.
 
 See `SECURITY.md` for the safety, cost and legal rules and `RULES.md` for the full rules.
 
@@ -40,7 +54,7 @@ src/engine/
   types.ts      shared types: cards, state, actions, events, per-player views
   config.ts     per-round dice, targets, cards, actions and turn cap; roulette odds; the 90 s turn clock
   cards.ts      the 21 cards and the weighted random draw
-  rng.ts        seeded random numbers (reproducible matches and tests)
+  rng.ts        seeded random numbers (tests, the bot) and SecureRng (online matches)
   match.ts      the Match class: all game rules, public log, optional replay
   timers.ts     MatchTimer: the one 90 second clock per turn
   match.test.ts tests, including 300 random full matches
@@ -48,18 +62,28 @@ src/engine/
 src/bot/
   bot.ts        the computer opponent; it only sees a MatchView, like a human
   bot.test.ts   plays 60 bot-vs-bot matches and fails on any illegal move
+src/net/
+  protocol.ts   what the browser and server send each other, plus the cleaners for every incoming field
+  rooms.ts      rooms, seats, tokens, the server-side clock and the shot and next-round flow
+  feed.ts       turns engine events into the public feed and the latest shot
+  limits.ts     simple per-address rate limiter
+  *.test.ts     tests for all of the above (privacy, spoofing, limits, timers)
 src/ui/
-  main.ts       starts the game in the page
+  main.ts       starts the page: lobby, bot game or online game
+  lobby.ts      name, picture, host or join by code, the waiting screen
+  api.ts        calls to the game server and the little bit of browser storage used
+  online.ts     an online match as seen from one browser (same shape as the bot game)
   game.ts       runs one match: you vs the bot, bot delays, the turn clock
-  view.ts       draws the table, cards, dice and panels
+  view.ts       draws the table, cards, dice, the Drink Roulette tray and its animation
+  sprites.ts    all pixel art, drawn as letter grids (glasses, card icons, player pictures)
   text.ts       the Drink Roulette result line, the odds wording and what "On the table" may show
   guide.ts      the Card guide panel docked on the right, built from the engine's card list
   cardInputs.ts which choices each card needs (die, target, value, ...)
   dom.ts        tiny element builder
-web/            index.html and styles.css, copied into dist/ by the build
+web/            index.html, styles.css and the bundled font, copied into dist/ by the build
 scripts/
   build.mjs     compiles src/ to dist/ with TypeScript (no extra packages)
-  serve.mjs     local-only static server for dist/
+  server.mjs    the game server: serves dist/ and runs rooms for two players (Node's own http, no packages)
   safety-check.mjs   dependency safety check
 RULES.md        the rules as the engine implements them
 SECURITY.md     safety, cost and legal rules

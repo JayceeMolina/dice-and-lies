@@ -1,6 +1,6 @@
 export * from './types';
 export * from './config';
 export * from './cards';
-export { Rng } from './rng';
+export { Rng, SecureRng } from './rng';
 export { Match, type MatchOptions } from './match';
 export { MatchTimer } from './timers';

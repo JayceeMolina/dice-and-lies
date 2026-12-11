@@ -5,17 +5,26 @@ export function odds(chance: number): string {
   return chance >= 1 ? 'certain' : `1 in ${Math.round(1 / chance)}`;
 }
 
+/** One Drink Roulette shot. Public by design: both players see the glasses and the result. */
+export interface Shot {
+  /** Counts up, so the screen can tell a new shot from one it has already animated. */
+  id: number;
+  player: PlayerId;
+  chance: number;
+  eliminated: boolean;
+  round: number;
+}
+
 /**
- * The only event the screen turns into words. Drink Roulette is public by design. Everything else a
- * player does stays unreported, because a running log would give away hidden cards, dice and defenses.
+ * The only game result the screen turns into a sentence. Everything else a player does stays
+ * unreported, because a running log would give away hidden cards, dice and defenses.
  */
-export function rouletteNotice(e: GameEvent, you: PlayerId): string | null {
-  if (e.type !== 'rouletteSpun') return null;
-  const who = e.player === you ? 'You' : 'Opponent';
-  const fate = e.eliminated
-    ? e.player === you ? 'drank the spiked glass and were knocked out' : 'drank the spiked glass and was knocked out'
-    : e.player === you ? 'took the shot and survived' : 'took the shot and survived';
-  return `Drink Roulette (${odds(e.chance)}): ${who} ${fate}.`;
+export function shotNotice(shot: Shot, you: PlayerId): string {
+  const who = shot.player === you ? 'You' : 'Opponent';
+  const fate = shot.eliminated
+    ? `drank the spiked glass and ${shot.player === you ? 'were' : 'was'} knocked out`
+    : 'took the shot and survived';
+  return `Drink Roulette (${odds(shot.chance)}): ${who} ${fate}.`;
 }
 
 /** One line of "On the table": something both players are allowed to see. */

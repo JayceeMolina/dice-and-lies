@@ -127,15 +127,60 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .timer i { display: block; height: 100%; width: 100%; background: var(--amber); }
 .result table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .result th, .result td { padding: .3rem .5rem; border-bottom: 2px solid #2a1840; text-align: left; }
+.result { overflow-x: auto; }
+.result td { white-space: nowrap; }
+.result td:last-child, .result th:last-child { text-align: right; }
 .result .final { font-weight: 700; color: var(--amber); }
 
-/* Drink Roulette tray. */
-.tray-glasses { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; margin: .8rem 0 1rem; padding: .8rem; background: var(--wood); border: 3px solid var(--ink); border-radius: 12px; box-shadow: inset 0 -5px 0 var(--wood-dark); }
-.tray-glasses .glass { width: 2.6rem; }
+/* Drink Roulette tray. While a shot plays (.anim) the glasses all look the same and shuffle, one lifts and
+   tips, and only then does it show whether it was the spiked one. --el is how far into the animation we
+   already are, so a redraw in the middle carries on instead of starting over. */
+.tray-glasses { --hop: 1; display: flex; flex-wrap: nowrap; justify-content: center; gap: .6rem; margin: .8rem 0 1rem; padding: 1rem .8rem .8rem; background: var(--wood); border: 3px solid var(--ink); border-radius: 12px; box-shadow: inset 0 -5px 0 var(--wood-dark); }
+.glass { position: relative; display: block; flex: 0 1 2.6rem; min-width: 0; }
+.glass .post { display: block; }
+.glass .pre { display: none; }
 .tray-glasses.revealed .glass.dim { opacity: .55; }
-.tray-glasses.revealed .glass.picked { transform: translateY(-6px) scale(1.12); filter: drop-shadow(0 4px 0 var(--ink)); animation: lift .5s ease-out; }
-@keyframes lift { from { transform: translateY(0) scale(1); } 60% { transform: translateY(-14px) scale(1.18); } to { transform: translateY(-6px) scale(1.12); } }
-@media (prefers-reduced-motion: reduce) { .tray-glasses.revealed .glass.picked { animation: none; } }
+.tray-glasses.revealed .glass.picked { transform: translateY(-6px) scale(1.12); filter: drop-shadow(0 4px 0 var(--ink)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tray-glasses.anim { --el: 0ms; }
+  .tray-glasses.anim .glass { transform-origin: 50% 90%; }
+  .tray-glasses.anim .glass .pre { display: block; }
+  .tray-glasses.anim .glass .post { position: absolute; inset: 0; opacity: 0; animation: show 1ms linear calc(1500ms - var(--el)) both; }
+  .tray-glasses.anim .glass .pre { animation: hide 1ms linear calc(1500ms - var(--el)) both; }
+  /* Shuffle: the glasses slide past each other and hop. */
+  .tray-glasses.anim .glass:nth-child(odd) { animation: shuffle-a 1400ms ease-in-out calc(0ms - var(--el)) both; }
+  .tray-glasses.anim .glass:nth-child(even) { animation: shuffle-b 1400ms ease-in-out calc(0ms - var(--el)) both; }
+  .tray-glasses.anim .glass:nth-child(3n) { animation-duration: 1100ms; }
+  /* The pick lifts and tips. The rest dim. */
+  .tray-glasses.anim .glass.picked { filter: drop-shadow(0 4px 0 var(--ink)); animation: pick 1800ms ease-out calc(1400ms - var(--el)) both; }
+  .tray-glasses.anim .glass.dim { opacity: 1; animation: shuffle-a 1400ms ease-in-out calc(0ms - var(--el)) both, fade 400ms ease-out calc(1500ms - var(--el)) both; }
+  .tray-glasses.anim .glass.dim:nth-child(even) { animation: shuffle-b 1400ms ease-in-out calc(0ms - var(--el)) both, fade 400ms ease-out calc(1500ms - var(--el)) both; }
+  .tray-glasses.anim.ko { animation: shake 500ms linear calc(2500ms - var(--el)) both; }
+  .tray-glasses.anim.ko .glass.picked::after { content: ""; position: absolute; inset: -.5rem; border-radius: 50%; background: radial-gradient(circle, rgba(255, 92, 122, .75), transparent 70%); opacity: 0; animation: flash 700ms ease-out calc(2500ms - var(--el)) both; z-index: -1; }
+  .tray-glasses.anim.safe .glass.picked::after { content: ""; position: absolute; inset: -.5rem; border-radius: 50%; background: radial-gradient(circle, rgba(142, 227, 107, .7), transparent 70%); opacity: 0; animation: flash 700ms ease-out calc(2500ms - var(--el)) both; z-index: -1; }
+  .after-shot.anim { animation: reveal 300ms ease-out calc(3000ms - var(--el)) both; }
+}
+@keyframes show { to { opacity: 1; } }
+@keyframes hide { to { opacity: 0; } }
+@keyframes shuffle-a { 0% { transform: translate(0, 0); } 20% { transform: translate(calc(3.2rem * var(--hop)), -.5rem); } 45% { transform: translate(calc(-2.4rem * var(--hop)), 0); } 70% { transform: translate(calc(1.6rem * var(--hop)), -.4rem); } 100% { transform: translate(0, 0); } }
+@keyframes shuffle-b { 0% { transform: translate(0, 0); } 20% { transform: translate(calc(-3.2rem * var(--hop)), 0); } 45% { transform: translate(calc(2.4rem * var(--hop)), -.5rem); } 70% { transform: translate(calc(-1.6rem * var(--hop)), 0); } 100% { transform: translate(0, 0); } }
+@keyframes fade { to { opacity: .55; } }
+@keyframes pick { 0% { transform: translateY(0) scale(1); } 25% { transform: translateY(-1.2rem) scale(1.25); } 45% { transform: translateY(-1.2rem) scale(1.25) rotate(-75deg); } 65% { transform: translateY(-1.2rem) scale(1.25) rotate(-75deg); } 85% { transform: translateY(-.4rem) scale(1.15) rotate(0); } 100% { transform: translateY(-6px) scale(1.12); } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-.4rem); } 40% { transform: translateX(.4rem); } 60% { transform: translateX(-.3rem); } 80% { transform: translateX(.3rem); } }
+@keyframes flash { 0% { opacity: 0; transform: scale(.6); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.8); } }
+@keyframes reveal { from { opacity: 0; transform: translateY(.4rem); } to { opacity: 1; transform: none; } }
+/* If motion is off, the after-shot part is simply there. While the animation runs it stays hidden until it is time. */
+@media (prefers-reduced-motion: no-preference) { .after-shot.anim { opacity: 0; } }
+
+/* Holds the verdict's place while the shot plays, so the page does not jump when it appears. */
+.after-slot { display: grid; }
+.after-slot > * { grid-area: 1 / 1; }
+.shot-wait { display: none; margin: 0; text-align: center; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .after-slot.anim .shot-wait { display: block; animation: hide 1ms linear calc(2900ms - var(--el)) both; }
+}
+@media (max-width: 520px) { .result th, .result td { padding: .3rem .2rem; } .result table { font-size: .95rem; } .tray-glasses { --hop: .45; gap: .4rem; padding-inline: 1rem; } }
 
 /* Hand */
 .row { display: flex; flex-wrap: wrap; gap: .8rem; align-items: stretch; margin-top: 1rem; }
@@ -159,7 +204,7 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .panel h3 { font-size: 1.2rem; }
 .panel p { margin: .3rem 0 .6rem; }
 .picker { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
-.plabel { flex-basis: 100%; font-size: .9rem; color: var(--muted); }
+.plabel { display: block; flex-basis: 100%; margin-top: .6rem; font-size: .9rem; color: var(--muted); }
 .opt { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .6rem; }
 .opt.on { background: var(--amber) !important; color: var(--ink) !important; }
 .optdie { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; }
@@ -219,5 +264,28 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
   .card { width: calc(50% - .4rem); min-height: 14rem; }
   .die { width: 3rem; height: 3rem; }
   .shots { margin-left: 0; }
+  .lobby h1 { font-size: 2.2rem; }
+  .room-code { font-size: 3.2rem; }
   .top h1 { font-size: 1.5rem; }
 }
+
+/* People: avatars, the room chip, and the lobby. */
+.avatar { display: inline-block; width: 2.6rem; flex: none; padding: .2rem; background: var(--ink); border-radius: 8px; box-shadow: 0 3px 0 rgba(0, 0, 0, .35); }
+.avatars { display: flex; flex-wrap: wrap; gap: .5rem; margin: .3rem 0 .8rem; }
+.avatar-pick { width: 3.2rem; padding: .3rem !important; background: var(--ink) !important; border-color: var(--ink) !important; }
+.avatar-pick.on { outline: 4px solid var(--amber); outline-offset: 2px; }
+.room-chip { padding: .15rem .7rem; background: var(--ink); border: 2px solid var(--amber); border-radius: 6px; color: var(--amber); font: 400 1.15rem var(--pixel); letter-spacing: .08em; }
+.lobby { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; display: grid; gap: 1.2rem; }
+.lobby h1 { display: flex; align-items: center; gap: .8rem; font-size: 3rem; color: var(--amber); text-shadow: 4px 4px 0 var(--ink); }
+.lobby h1 .sprite { width: 2.6rem; flex: none; filter: drop-shadow(3px 3px 0 var(--ink)); }
+.tagline { margin: 0; font-size: 1.1rem; color: var(--muted); }
+.lobby .status { max-width: none; text-align: left; }
+.lobby h2 { font-size: 1.6rem; margin-bottom: .4rem; }
+.lobby h3 { font-size: 1.25rem; margin: 1rem 0 .3rem; color: var(--amber); }
+.btns.left { justify-content: flex-start; align-items: center; }
+.field { font: 400 1.35rem var(--pixel); color: var(--text); background: var(--ink); border: 3px solid var(--edge); border-radius: 8px; padding: .4rem .7rem; width: 100%; max-width: 18rem; }
+.field:focus { border-color: var(--amber); outline: none; }
+.field.code { width: 7.5rem; letter-spacing: .25em; text-transform: uppercase; text-align: center; }
+.whoami { display: flex; align-items: center; gap: .8rem; font: 700 1.6rem var(--pixel); }
+.room-code { margin: .2rem 0 1rem; font: 400 4.2rem/1 var(--pixel); letter-spacing: .2em; color: var(--amber); text-shadow: 4px 4px 0 var(--ink); }
+.lan ul { margin: .2rem 0 .8rem; padding-left: 1.2rem; font-family: ui-monospace, monospace; }

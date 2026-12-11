@@ -1,4 +1,5 @@
 import type { CardCategory } from '../engine/types';
+import { AVATAR_COUNT } from '../net/protocol';
 
 /**
  * Tiny pixel sprites, drawn here from letter grids. Every picture is original to this project.
@@ -187,4 +188,55 @@ export function glassSprite(kind: GlassKind, label = ''): SVGSVGElement {
 /** The picture on the face of a card of this category. */
 export function categorySprite(category: CardCategory): SVGSVGElement {
   return draw(SPRITES[CATEGORY_SPRITES[category]], CATEGORY_PALETTES[category], '');
+}
+
+// ------------------------------------------------------------------ avatars
+
+/**
+ * Player pictures: a bar patron, eight ways. A face and shoulders drawn once, with eight colour
+ * schemes and four kinds of headwear. They stand in for accounts: nobody signs up, they just pick one.
+ */
+const AVATAR_BASE = [
+  '..oooooo..',
+  '.ohhhhhho.',
+  'ohhhhhhhho',
+  'ohssssssho',
+  'ossessesso',
+  'osssssssso',
+  '.ossmmsso.',
+  '...osso...',
+  '.occccccco',
+  'occccccccc',
+];
+
+/** Rows 0 to 2 replaced by each kind of headwear. Null keeps the hair. */
+const AVATAR_HATS: Array<string[] | null> = [
+  null,
+  ['...oooo...', '..otttto..', 'oottttttoo'],
+  ['..oooooo..', '.ottttttoo', 'otttttttto'],
+  ['..oooooo..', '.otttttto.', 'ottttttttt'],
+];
+
+const AVATAR_PALETTES: Palette[] = [
+  { o: INK, s: '#f1c8a0', h: '#3b2a24', c: '#e8456b', t: '#f2a33a', e: INK, m: '#b2314f' },
+  { o: INK, s: '#c68c5f', h: '#1c1c28', c: '#4f8be8', t: '#e8456b', e: INK, m: '#7a2a3c' },
+  { o: INK, s: '#8a5a3c', h: '#e0c15a', c: '#5ad1b0', t: '#4f3b8a', e: INK, m: '#5a2230' },
+  { o: INK, s: '#f6d9bf', h: '#c2502a', c: '#a78bfa', t: '#2f6b57', e: INK, m: '#b2314f' },
+  { o: INK, s: '#e2b48a', h: '#7a7a8a', c: '#f2a33a', t: '#3a2456', e: INK, m: '#8a3040' },
+  { o: INK, s: '#6b4430', h: '#161018', c: '#ff7aa8', t: '#5ad1b0', e: INK, m: '#4a1c28' },
+  { o: INK, s: '#f1c8a0', h: '#e8e0d0', c: '#2f6b57', t: '#c24b57', e: INK, m: '#b2314f' },
+  { o: INK, s: '#d9a273', h: '#5a2a1a', c: '#8ee36b', t: '#3a5fa8', e: INK, m: '#7a2a3c' },
+];
+
+/** The picture grid for one avatar number. Exposed so a test can check every one. */
+export function avatarGrid(id: number): string[] {
+  const hat = AVATAR_HATS[id % AVATAR_HATS.length];
+  return hat ? [...hat, ...AVATAR_BASE.slice(3)] : AVATAR_BASE;
+}
+
+export function avatarSprite(id: number, label = ''): SVGSVGElement {
+  const safe = Number.isInteger(id) && id >= 0 && id < AVATAR_COUNT ? id : 0;
+  const svg = draw(avatarGrid(safe), AVATAR_PALETTES[safe], label);
+  svg.classList.add('avatar-sprite');
+  return svg;
 }

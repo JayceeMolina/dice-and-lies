@@ -52,6 +52,11 @@ export interface MatchOptions {
    * (or in your own debug tools) and never be shown to a player during a match.
    */
   recordReplay?: boolean;
+  /**
+   * Where randomness comes from. Online servers pass a `SecureRng`. A match with a custom generator
+   * cannot be replayed from its seed.
+   */
+  rng?: Rng;
 }
 
 export class Match {
@@ -69,7 +74,7 @@ export class Match {
 
   constructor(opts: MatchOptions = {}) {
     this.seed = opts.seed ?? Date.now();
-    this.rng = new Rng(this.seed);
+    this.rng = opts.rng ?? new Rng(this.seed);
     this.replay = opts.recordReplay ? [] : null;
     this.state = {
       round: 0,

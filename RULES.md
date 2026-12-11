@@ -43,7 +43,7 @@ Once per round, on your own turn, you may reroll any of your unlocked dice and k
 
 ### Clock
 
-Every turn has **90 seconds** (all of its actions together) and the clock refreshes at the start of every turn. If time runs out the turn passes to the other player. If it runs out while the defender is still deciding on an attack, the attack goes through and the turn passes. There are no other timers.
+Every turn has **90 seconds** (all of its actions together) and the clock refreshes at the start of every turn. If time runs out the turn passes to the other player. If it runs out while the defender is still deciding on an attack, the attack goes through and the turn passes. There are no other timers during a round. (Online play adds two short waits after a round, below.)
 
 ## Responses
 
@@ -58,7 +58,7 @@ While they decide, the defender is told only that an offensive card was played. 
 
 A defender sees only their own dice as targets of an attack, never which of the attacker's dice are involved.
 
-## Cards (20 kinds)
+## Cards (21 kinds)
 
 | Category | Card | Effect |
 | --- | --- | --- |
@@ -98,6 +98,17 @@ So nobody loses track of what just happened, a rail on the left of the board lis
 - Lowest distance wins the round. A **tie has no loser**: no roulette, straight to the next round.
 - The loser's count of losses goes up by 1 (2 with All In) and they take a shot: one glass on the tray is spiked, so the chance of being knocked out is **1/6, 1/5, 1/4, 1/3, 1/2, then certain**.
 - The loser then draws 1 extra card next round.
+
+## Playing online (two people)
+
+The rules are the same. What changes is who presses what, and the server keeps the clock.
+
+- **The loser takes the shot.** Only the player who lost the round can press "Take the shot". The other player sees "Waiting for ... to take the shot" and then watches the same result. If the loser does not press it within **30 seconds** the server spins it for them.
+- **Both players start the next round.** The next round (or a rematch after the match ends) begins once both players press the button, so nobody is rushed past the result. If one player does not press it within **45 seconds** the round starts anyway.
+- **The 90 second turn clock runs on the server.** A player who leaves, loses their connection or stalls cannot freeze the game, and nobody can change their own clock.
+- **Each player only ever receives their own view.** The opponent's dice, hand and face-down cards are never sent to your browser, only what the rules allow you to see.
+- **Names and pictures** are chosen in the lobby, kept only in that browser, and shown to the other player as plain text. There are no accounts.
+- If either player leaves, the room closes and the other player is told. A room with nobody connected closes after 10 minutes, and no room lives longer than 3 hours.
 
 ## Logs and replays
 

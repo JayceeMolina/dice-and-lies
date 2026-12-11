@@ -23,3 +23,20 @@ export class Rng {
     return items[this.int(0, items.length - 1)];
   }
 }
+
+/**
+ * An unpredictable generator for online matches. The seeded Rng above is for tests and offline play:
+ * with only 32 bits of seed, a cheating player could work the seed out from the dice they see.
+ * This one draws from the platform's secure random source instead, so nothing can be predicted.
+ */
+export class SecureRng extends Rng {
+  constructor() {
+    super(0);
+  }
+
+  override next(): number {
+    const [a, b] = crypto.getRandomValues(new Uint32Array(2));
+    // 53 random bits, as a number from 0 up to (not including) 1.
+    return ((a >>> 5) * 67108864 + (b >>> 6)) / 9007199254740992;
+  }
+}

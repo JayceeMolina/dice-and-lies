@@ -4,18 +4,50 @@ import { Match } from '../engine/match';
 import { Rng } from '../engine/rng';
 import { MatchTimer } from '../engine/timers';
 import type { Action, GameEvent, MatchView, PlayerId, Result } from '../engine/types';
-
-/** The last Drink Roulette shot, kept so the screen can show the glasses. */
-export interface Shot {
-  player: PlayerId;
-  chance: number;
-  eliminated: boolean;
-  round: number;
-}
-import { feedItem, rouletteNotice, type FeedEntry, type FeedItem } from './text';
+import { FeedTracker } from '../net/feed';
+import type { PeerInfo } from '../net/protocol';
+import { shotNotice, type FeedEntry, type Shot } from './text';
 
 export const YOU: PlayerId = 0;
 export const BOT: PlayerId = 1;
+
+/** What the screen needs to know about a game against another person. */
+export interface OnlineInfo {
+  room: string;
+  me: PeerInfo;
+  /** Null until the second player has joined. */
+  opponent: PeerInfo | null;
+  /** Who has pressed "ready" for the next round (or rematch), by seat. */
+  ready: [boolean, boolean];
+  /** True when the match has not started because nobody has joined yet. */
+  waiting: boolean;
+  sendReady(): void;
+  leave(): void;
+  /** True while the connection to the server is down. */
+  offline: boolean;
+}
+
+/** The one thing the screen talks to, whether the opponent is the bot or another person. */
+export interface GameApi {
+  /** Your seat. Seat numbers matter only where the engine reports both players in a list. */
+  readonly you: PlayerId;
+  readonly view: MatchView;
+  /** Outcome of the last Drink Roulette shot, shown until the next round starts. */
+  readonly notice: string;
+  readonly lastShot: Shot | null;
+  /** Why your last action was refused, if it was. */
+  readonly error: string;
+  /** "On the table": what both players may know has happened this round, oldest first. */
+  readonly feed: FeedEntry[];
+  /** Length of the turn clock in ms (for the timer bar). */
+  readonly span: number;
+  readonly online: OnlineInfo | null;
+  /** Milliseconds left on the turn clock, or null when no clock runs. */
+  msLeft(): number | null;
+  /** Send one of your actions. The caller redraws afterwards. */
+  act(action: Action): Result;
+  newMatch(): void;
+}
 
 const BOT_MOVE_MS = 1000;
 /** The bot waits the same time whenever it has to answer, so the pause itself tells you nothing. */
@@ -26,18 +58,12 @@ const BOT_ANSWER_MS = 2500;
  * turn, refreshed every turn). The screen only reads and sends actions.
  * The match is never created with replay recording, so no seed or hidden data reaches the page.
  */
-export class Game {
+export class Game implements GameApi {
+  readonly you: PlayerId = YOU;
+  readonly online = null;
   match!: Match;
-  /** Outcome of the last Drink Roulette shot, shown until the next round starts. */
-  notice = '';
-  lastShot: Shot | null = null;
-  /** Why your last action was refused, if it was. */
   error = '';
-  /** "On the table": what both players may know has happened this round, oldest first. */
-  feed: FeedEntry[] = [];
-  private feedId = 0;
-  /** Double Agent draws wait here until the card that triggered them has taken effect. */
-  private heldDraws: FeedItem[] = [];
+  private tracker = new FeedTracker();
   /** Length of the turn clock in ms (for the timer bar). */
   readonly span = TURN_TIME_MS;
   private bot!: Bot;
@@ -52,30 +78,42 @@ export class Game {
     return this.match.viewFor(YOU);
   }
 
+  get feed(): FeedEntry[] {
+    return this.tracker.feed;
+  }
+
+  get lastShot(): Shot | null {
+    return this.tracker.lastShot;
+  }
+
+  get notice(): string {
+    return this.tracker.lastShot ? shotNotice(this.tracker.lastShot, YOU) : '';
+  }
+
+  /** Stops the bot and the clock. Call when leaving the game. */
+  stop(): void {
+    clearTimeout(this.timer);
+    this.clock?.stop();
+  }
+
   /** Milliseconds left on the turn clock, or null when no clock runs. */
   msLeft(): number | null {
     return this.clock?.remainingMs() ?? null;
   }
 
   newMatch(): void {
-    clearTimeout(this.timer);
-    this.clock?.stop();
+    this.stop();
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     this.match = new Match({ seed });
     this.bot = new Bot(BOT, new Rng(seed ^ 0x9e3779b9));
     this.clock = new MatchTimer(this.match, (result) => this.onClockTimeout(result));
     const s = this.match.state;
-    this.notice = '';
-    this.lastShot = null;
     this.error = '';
-    this.feed = [];
-    this.feedId = 0;
-    this.heldDraws = [];
+    this.tracker = new FeedTracker();
     this.absorb([{ type: 'roundStarted', round: s.round, target: s.target, first: s.firstPlayer }]);
     this.schedule();
   }
 
-  /** Send one of your actions. The caller redraws afterwards. */
   act(action: Action): Result {
     const result = this.match.dispatch(action);
     if (!result.ok) {
@@ -89,37 +127,7 @@ export class Game {
   }
 
   private absorb(events: GameEvent[]): void {
-    for (const e of events) {
-      if (e.type === 'rouletteSpun') {
-        this.lastShot = { player: e.player, chance: e.chance, eliminated: e.eliminated, round: this.match.state.round };
-      }
-      if (e.type === 'roundStarted') {
-        this.notice = '';
-        this.lastShot = null;
-        this.feed = [];
-        this.heldDraws = [];
-      }
-      const text = rouletteNotice(e, YOU);
-      if (text) this.notice = text;
-
-      const item = feedItem(e);
-      if (!item) continue;
-      if (item.kind === 'draw') {
-        // Saying so now could name an attack that its target has not answered yet.
-        this.heldDraws.push(item);
-        continue;
-      }
-      this.addToFeed(item);
-      if (item.kind === 'card') {
-        for (const draw of this.heldDraws) this.addToFeed(draw);
-        this.heldDraws = [];
-      }
-    }
-  }
-
-  private addToFeed(item: FeedItem): void {
-    this.feed.push({ ...item, id: ++this.feedId });
-    if (this.feed.length > 40) this.feed.shift();
+    this.tracker.absorb(events, this.match.state.round);
   }
 
   /** The turn clock ran out: the engine already passed the turn (or let the attack through). */
