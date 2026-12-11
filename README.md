@@ -52,7 +52,7 @@ src/ui/
   main.ts       starts the game in the page
   game.ts       runs one match: you vs the bot, bot delays, the turn clock
   view.ts       draws the table, cards, dice and panels
-  text.ts       the Fate Roulette result line, the odds wording and what "On the table" may show
+  text.ts       the Drink Roulette result line, the odds wording and what "On the table" may show
   guide.ts      the Card guide panel docked on the right, built from the engine's card list
   cardInputs.ts which choices each card needs (die, target, value, ...)
   dom.ts        tiny element builder
@@ -100,4 +100,4 @@ timer.sync();
 - **Clock:** 90 seconds per turn, refreshed every turn. On timeout the turn passes.
 - **Face-down cards:** as many as you like. A defense flips only to answer an offensive card. Any other card can be played from face down later for one action, or left as a bluff. Die-specific defenses are secretly linked to one of your dice.
 - **Scoring:** the lowest distance to the target wins. A tie means no loser and the next round starts.
-- **Fate Roulette:** the loser's elimination chance is 1/6, 1/5, 1/4, 1/3, 1/2, then certain. The loser draws 1 extra card next round.
+- **Drink Roulette:** the loser takes a shot from a tray of glasses and one glass is spiked. The tray starts with 6 glasses and loses one for each loss, so the chance of being knocked out is 1/6, 1/5, 1/4, 1/3, 1/2, then certain. The loser draws 1 extra card next round.

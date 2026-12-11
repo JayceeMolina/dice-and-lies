@@ -3,8 +3,9 @@ import { lossesToChance } from '../engine/config';
 import type { Action, Card, CardCategory, CardName, CardParams, MatchView, PlayerId } from '../engine/types';
 import { CATEGORY_LABELS, inputsFor } from './cardInputs';
 import { h, type Child } from './dom';
-import { YOU, type Game } from './game';
+import { YOU, type Game, type Shot } from './game';
 import { guideIsOpen, toggleGuide } from './guide';
+import { categorySprite, glassSprite } from './sprites';
 import { odds, type FeedEntry } from './text';
 
 /** What you have selected on screen. Lives only in the browser, never in the engine. */
@@ -57,7 +58,7 @@ export function render(root: HTMLElement, game: Game, ui: UiState, refresh: () =
     h(
       'header',
       { class: 'top' },
-      h('h1', {}, 'Dice & Lies'),
+      h('h1', {}, glassSprite('full'), h('span', {}, 'Dice & Lies')),
       h('p', { class: 'round' }, `Round ${v.round}, ${v.me.dice.length} dice each, ${v.actionsPerTurn} ${v.actionsPerTurn === 1 ? 'action' : 'actions'} per turn`),
       h(
         'button',
@@ -104,20 +105,30 @@ function slot(value: number | null, i: number, seat: Seat, mineSeat: boolean): H
   );
 }
 
-function ladder(losses: number): HTMLElement {
+/**
+ * Drink Roulette progress: six glasses. Each loss drains one, and the last glass is the spiked one.
+ * The number beside them is the chance of being knocked out on the next loss.
+ */
+function shots(losses: number): HTMLElement {
+  const next = Math.min(losses + 1, 6);
   return h(
-    'ol',
-    { class: 'ladder', label: 'Fate Roulette odds by number of losses' },
-    ...[1, 2, 3, 4, 5, 6].map((n) =>
-      h(
-        'li',
-        {
-          class: n <= losses ? 'hit' : n === losses + 1 ? 'next' : '',
-          title: `Loss ${n}: ${odds(lossesToChance(n))} chance of elimination`,
-        },
-        n === 6 ? 'out' : `1/${7 - n}`,
+    'div',
+    { class: 'shots', label: `Drink Roulette: ${losses} of 6 glasses drained` },
+    h(
+      'ol',
+      { class: 'glasses' },
+      ...[1, 2, 3, 4, 5, 6].map((n) =>
+        h(
+          'li',
+          {
+            class: n <= losses ? 'gone' : n === next ? 'next' : '',
+            title: `Loss ${n}: ${odds(lossesToChance(n))} chance of being knocked out`,
+          },
+          glassSprite(n <= losses ? 'empty' : n === 6 ? 'spiked' : 'full'),
+        ),
       ),
     ),
+    h('span', { class: 'odds' }, losses >= 6 ? 'Out' : `Next loss: ${odds(lossesToChance(next))}`),
   );
 }
 
@@ -128,7 +139,7 @@ function seatHead(name: string, losses: number, jammed: boolean): HTMLElement {
     h('h2', {}, name),
     h('p', { class: 'lossline' }, `${losses} ${losses === 1 ? 'loss' : 'losses'}`),
     jammed ? h('span', { class: 'badge' }, 'Jammed') : null,
-    ladder(losses),
+    shots(losses),
   );
 }
 
@@ -160,8 +171,9 @@ function cardEl(card: Card, selected: boolean, onclick: () => void, note?: strin
   return h(
     'button',
     { class: `card ${def.category}${selected ? ' sel' : ''}`, onclick },
-    h('b', {}, card.name),
     h('span', { class: 'cat' }, CATEGORY_LABELS[def.category]),
+    h('span', { class: 'art' }, categorySprite(def.category)),
+    h('b', {}, card.name),
     h('span', { class: 'txt' }, def.text),
     note ? h('em', {}, note) : null,
   );
@@ -494,22 +506,34 @@ function status(ctx: Ctx): HTMLElement {
       break;
     case 'roulette':
       if (v.roulette) {
-        const who = v.roulette.player === YOU ? 'You face' : 'Opponent faces';
+        const you = v.roulette.player === YOU;
+        const who = you ? 'You lost the round and take' : 'Opponent lost the round and takes';
+        const n = Math.max(1, Math.round(1 / v.roulette.chance));
         body.push(
-          h('p', {}, `${who} Fate Roulette: ${odds(v.roulette.chance)} chance of elimination.`),
-          h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: () => ctx.act({ type: 'spinRoulette' }) }, 'Spin the wheel')),
+          h('p', { class: 'big' }, 'Drink Roulette'),
+          h(
+            'p',
+            {},
+            n === 1
+              ? `${who} the last glass, and it is spiked.`
+              : `${who} a shot. One of these ${n} glasses is spiked (${odds(v.roulette.chance)}).`,
+          ),
+          h('div', { class: 'tray-glasses' }, ...Array.from({ length: n }, () => h('span', { class: 'glass' }, glassSprite('full')))),
+          h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: () => ctx.act({ type: 'spinRoulette' }) }, you ? 'Take the shot' : 'Watch the shot')),
         );
       }
       break;
     case 'betweenRounds':
       body.push(
-        h('p', {}, game.notice || (v.lastResult?.winner === null ? 'Tie. Nobody faces Fate Roulette.' : 'Round complete.')),
+        game.lastShot ? shotReveal(game.lastShot) : null,
+        h('p', {}, game.notice || (v.lastResult?.winner === null ? 'Tie. Nobody takes a shot.' : 'Round complete.')),
         h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: () => ctx.act({ type: 'nextRound' }) }, `Start round ${v.round + 1}`)),
       );
       break;
     case 'matchOver':
       body.push(
         h('p', { class: 'big' }, v.winner === YOU ? 'You win the match.' : 'Opponent wins the match.'),
+        game.lastShot ? shotReveal(game.lastShot) : null,
         game.notice ? h('p', {}, game.notice) : null,
         h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: ctx.newMatch }, 'New match')),
       );
@@ -518,6 +542,27 @@ function status(ctx: Ctx): HTMLElement {
 
   if (game.error) body.push(h('p', { class: 'error' }, game.error));
   return h('div', { class: alert ? 'status alert' : 'status' }, ...body);
+}
+
+/**
+ * The glasses after a shot. Which glass was drunk is only for show: the engine decides the outcome,
+ * and here we just draw the tray so the result is easy to read.
+ */
+function shotReveal(shot: Shot): HTMLElement {
+  const n = Math.max(1, Math.round(1 / shot.chance));
+  const picked = (shot.round * 3 + shot.player) % n;
+  const spiked = shot.eliminated ? picked : (picked + 1) % n;
+  return h(
+    'div',
+    { class: 'tray-glasses revealed', label: shot.eliminated ? 'The spiked glass was drunk' : 'The shot was safe' },
+    ...Array.from({ length: n }, (_, i) =>
+      h(
+        'span',
+        { class: `glass${i === picked ? ' picked' : ' dim'}` },
+        glassSprite(i === spiked ? 'spiked' : i === picked ? 'empty' : 'full'),
+      ),
+    ),
+  );
 }
 
 function resultPanel(ctx: Ctx): HTMLElement | null {

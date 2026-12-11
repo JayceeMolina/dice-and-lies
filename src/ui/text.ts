@@ -6,14 +6,16 @@ export function odds(chance: number): string {
 }
 
 /**
- * The only event the screen turns into words. Fate Roulette is public by design. Everything else a
+ * The only event the screen turns into words. Drink Roulette is public by design. Everything else a
  * player does stays unreported, because a running log would give away hidden cards, dice and defenses.
  */
 export function rouletteNotice(e: GameEvent, you: PlayerId): string | null {
   if (e.type !== 'rouletteSpun') return null;
   const who = e.player === you ? 'You' : 'Opponent';
-  const fate = e.eliminated ? (e.player === you ? 'were eliminated' : 'was eliminated') : 'survived';
-  return `Fate Roulette (${odds(e.chance)}): ${who} ${fate}.`;
+  const fate = e.eliminated
+    ? e.player === you ? 'drank the spiked glass and were knocked out' : 'drank the spiked glass and was knocked out'
+    : e.player === you ? 'took the shot and survived' : 'took the shot and survived';
+  return `Drink Roulette (${odds(e.chance)}): ${who} ${fate}.`;
 }
 
 /** One line of "On the table": something both players are allowed to see. */

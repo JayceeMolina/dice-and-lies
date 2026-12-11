@@ -12,7 +12,7 @@ This is a checklist, not legal advice. Get a lawyer's review before any commerci
 - **Every new package is checked before it is added:** who publishes it, how widely it is used, its license, whether it has install scripts, and what it depends on. Fewer packages is better.
 - **The game makes no outside connections.** No analytics, no tracking, no ads, no remote scripts, no third-party fonts loaded from the web. Everything is bundled.
 - **No secrets in the repo.** `.env` files, keys and certificates are ignored by git.
-- **Online play must be server-authoritative.** Random outcomes (Fate Roulette, card draws) use a secure server-side RNG (for example `crypto.randomInt`), and clients only ever receive `viewFor(player)`, never the full match state. The seeded `Rng` in the engine is for tests and offline play only.
+- **Online play must be server-authoritative.** Random outcomes (Drink Roulette, card draws) use a secure server-side RNG (for example `crypto.randomInt`), and clients only ever receive `viewFor(player)`, never the full match state. The seeded `Rng` in the engine is for tests and offline play only.
 - **Replays stay on the server.** A replay (seed plus actions) reveals every hidden die and card, so it is off by default and must never be sent to a player during a match. Only the public event log (no hidden values) may be shown to both players. Turn timers also run on the server in online play, so a stalling player cannot stall the game.
 
 ## 2. Checks you can run
@@ -46,9 +46,10 @@ Run `npm run check:safe` after any package change. If it fails, do not ignore it
 - **Code licenses:** dependencies must be MIT, ISC, Apache-2.0, BSD or similar. `check:safe` enforces this. MPL-2.0 is allowed only for development tools that never ship in the game.
 - **Shipping notices:** MIT, BSD and Apache code that gets bundled into the released game requires keeping its copyright and license text. Generate a `THIRD_PARTY_NOTICES.txt` from the shipped packages before release.
 - **Assets:** keep a note of where each asset came from, its license and its URL in `ASSETS.md`.
+- **Art style references:** the look (chunky outlined panels, pixel font, swirling background, felt table) is a general style, which nobody owns. Specific characters, mascots, card designs, logos, layouts and palettes from other games are not copied, and screenshots of other games are never added to the repo. When art is added, make it from scratch or take it from CC0 sources.
 - **No copied material:** no art, card designs, names, logos or sounds from other games. Rules and mechanics are ideas, but names and art are not. Avoid names that belong to well-known games. (The defense card was renamed from "Counterspell", a Magic: The Gathering card and a D&D spell, to "Nullify".)
-- **No real gambling:** Fate Roulette is fictional. There is no real money, no prizes, no purchases of random items, and no way to cash out. Adding any of these changes the legal picture completely.
-- **Age ratings:** app stores may rate simulated gambling themes higher. Check each store's rating questionnaire before publishing.
+- **No real gambling:** Drink Roulette is fictional. There is no real money, no prizes, no purchases of random items, and no way to cash out. Adding any of these changes the legal picture completely.
+- **Age ratings:** the game shows cartoon shot glasses and a chance-based "knocked out" mechanic. App stores may rate alcohol and simulated gambling themes higher, and some will not allow it in a game aimed at children. Keep the art cartoonish, never show real brands or real drinking, and check each store's rating questionnaire before publishing. Check each store's rating questionnaire before publishing.
 - **The name:** "Dice & Lies" needs a trademark search before any public release. Similar names exist. The old working name "LUCKBOUND" is retired and should not appear anywhere.
 - **Online play (later):** collecting player accounts, chat or analytics brings privacy law (GDPR, COPPA for children). Collect the minimum, and decide this before building step 4.
 - **Project license:** `package.json` says `UNLICENSED`, meaning nobody else may reuse the code. Change it deliberately if you open-source later.

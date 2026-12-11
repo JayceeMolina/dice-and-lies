@@ -4,7 +4,7 @@ This file is the single source of truth for the rules as the engine implements t
 
 ## Goal
 
-Two players. Each round both roll dice and try to land closest to a random target number. The round's loser spins **Fate Roulette**. The last player standing wins.
+Two players. Each round both roll dice and try to land closest to a random target number. The round's loser takes a shot of **Drink Roulette**. The last player standing wins.
 
 ## Round setup
 
@@ -92,11 +92,11 @@ A defender sees only their own dice as targets of an attack, never which of the 
 
 So nobody loses track of what just happened, a rail on the left of the board lists recent events for both players, newest first (on narrow screens it becomes a strip above the board). Each card is named **after it has taken effect**, so an attack stays unnamed while its target is still deciding. If a flipped defense answered it, that defense is named too. The list never shows dice, values, guesses, calls, targets, Read results or what is still face down. It also shows passes, face-down sets, a free reroll of the visible die, and a Double Agent that guessed right.
 
-## Scoring and Fate Roulette
+## Scoring and Drink Roulette
 
 - Your distance is |dice total - target|, reduced by Read and Fortune rewards (never below 0).
 - Lowest distance wins the round. A **tie has no loser**: no roulette, straight to the next round.
-- The loser's count of losses goes up by 1 (2 with All In) and they spin: elimination chance **1/6, 1/5, 1/4, 1/3, 1/2, then certain**.
+- The loser's count of losses goes up by 1 (2 with All In) and they take a shot: one glass on the tray is spiked, so the chance of being knocked out is **1/6, 1/5, 1/4, 1/3, 1/2, then certain**.
 - The loser then draws 1 extra card next round.
 
 ## Logs and replays

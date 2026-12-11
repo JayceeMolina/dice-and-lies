@@ -4,6 +4,14 @@ import { Match } from '../engine/match';
 import { Rng } from '../engine/rng';
 import { MatchTimer } from '../engine/timers';
 import type { Action, GameEvent, MatchView, PlayerId, Result } from '../engine/types';
+
+/** The last Drink Roulette shot, kept so the screen can show the glasses. */
+export interface Shot {
+  player: PlayerId;
+  chance: number;
+  eliminated: boolean;
+  round: number;
+}
 import { feedItem, rouletteNotice, type FeedEntry, type FeedItem } from './text';
 
 export const YOU: PlayerId = 0;
@@ -20,8 +28,9 @@ const BOT_ANSWER_MS = 2500;
  */
 export class Game {
   match!: Match;
-  /** Outcome of the last Fate Roulette spin, shown until the next round starts. */
+  /** Outcome of the last Drink Roulette shot, shown until the next round starts. */
   notice = '';
+  lastShot: Shot | null = null;
   /** Why your last action was refused, if it was. */
   error = '';
   /** "On the table": what both players may know has happened this round, oldest first. */
@@ -57,6 +66,7 @@ export class Game {
     this.clock = new MatchTimer(this.match, (result) => this.onClockTimeout(result));
     const s = this.match.state;
     this.notice = '';
+    this.lastShot = null;
     this.error = '';
     this.feed = [];
     this.feedId = 0;
@@ -80,8 +90,12 @@ export class Game {
 
   private absorb(events: GameEvent[]): void {
     for (const e of events) {
+      if (e.type === 'rouletteSpun') {
+        this.lastShot = { player: e.player, chance: e.chance, eliminated: e.eliminated, round: this.match.state.round };
+      }
       if (e.type === 'roundStarted') {
         this.notice = '';
+        this.lastShot = null;
         this.feed = [];
         this.heldDraws = [];
       }
