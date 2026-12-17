@@ -6,7 +6,7 @@ import { renderLobby, renderWaiting, type LobbyState } from './lobby';
 import { OnlineGame } from './online';
 import type { Profile } from '../net/protocol';
 import { freshUi, render } from './view';
-import { releaseStage, whenTable3dBreaks } from '../table3d/stage';
+import { releaseStage, whenTable3dChanges } from '../table3d/stage';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing #app element.');
@@ -119,7 +119,7 @@ async function startJoining(code: string, profile: Profile): Promise<void> {
 }
 
 mountGuide();
-whenTable3dBreaks(draw);
+whenTable3dChanges(draw);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && guideIsOpen()) {
     toggleGuide();

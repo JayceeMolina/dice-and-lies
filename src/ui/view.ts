@@ -9,7 +9,9 @@ import type { Shot } from './text';
 import { guideIsOpen, toggleGuide } from './guide';
 import { avatarSprite, categorySprite, glassSprite } from './sprites';
 import { odds, type FeedEntry } from './text';
-import { setTable3d, stageFor, table3dBroken, table3dEnabled } from '../table3d/stage';
+import { DRINK_MS } from '../table3d/layout';
+import type { Picker, Pickers } from '../table3d/scene';
+import { noteCardOrigin, setTable3d, stageFor, table3dBroken, table3dEnabled } from '../table3d/stage';
 
 /** What you have selected on screen. Lives only in the browser, never in the engine. */
 export interface UiState {
@@ -27,8 +29,8 @@ export interface UiState {
 
 export const freshUi = (): UiState => ({ selected: null, params: {}, link: null, rerolling: null, seenFeed: 0, shotSeen: 0, shotStart: 0 });
 
-/** How long the shot animation runs (see .tray-glasses in the stylesheet). */
-const SHOT_ANIM_MS = 3300;
+/** How long the shot animation runs. The 3D drink and the tray in the stylesheet are the same length. */
+const SHOT_ANIM_MS = DRINK_MS;
 
 interface Ctx {
   game: GameApi;
@@ -39,6 +41,8 @@ interface Ctx {
   myName: string;
   oppName: string;
   myTurn: boolean;
+  /** True while the 3D table is showing, so the flat dice and trays are only there for screen readers. */
+  three: boolean;
   refresh: () => void;
   act: (action: Action) => void;
   newMatch: () => void;
@@ -58,8 +62,14 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
     myName: online ? online.me.name : 'You',
     oppName: online ? (online.opponent?.name ?? 'Opponent') : 'Opponent',
     myTurn: v.phase === 'playing' && v.active === game.you,
+    three: false,
     refresh,
     act: (action) => {
+      // A card that is about to fly onto the table starts from where it is lying in your hand.
+      if (action.type === 'play' || action.type === 'setFaceDown' || action.type === 'flip') {
+        const card = [...v.me.hand, ...v.me.faceDown.map((f) => f.card)].find((c) => c.id === action.cardId);
+        if (card) noteCardOrigin(card.name, document.querySelector('.card.sel'));
+      }
       const result = game.act(action);
       if (result.ok) Object.assign(ui, freshUi(), { seenFeed: ui.seenFeed });
       refresh();
@@ -70,6 +80,19 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
       refresh();
     },
   };
+
+  // The 3D table, if this browser can show it. The flat table below is the same game, and stays as the fallback.
+  const shot = v.phase === 'betweenRounds' || v.phase === 'matchOver' ? game.lastShot : null;
+  const stage = stageFor({
+    view: v,
+    you: game.you,
+    labels: { myName: ctx.myName, oppName: ctx.oppName, myAvatar: online?.me.avatar, oppAvatar: online?.opponent?.avatar },
+    feed: game.feed,
+    shot,
+    shotElapsed: shot ? shotElapsed(ui, shot, online?.room) : null,
+    pickers: pickersFor(ctx),
+  });
+  ctx.three = stage !== null;
 
   root.replaceChildren(
     h(
@@ -98,7 +121,13 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
     h(
       'main',
       { class: 'table' },
-      h('div', { class: 'layout' }, table(ctx), h('div', { class: 'felt' }, stageFor(v, { myName: ctx.myName, oppName: ctx.oppName, oppAvatar: online?.opponent?.avatar }), opponent(ctx), centre(ctx), mine(ctx))),
+      h(
+        'div',
+        { class: 'layout' },
+        table(ctx),
+        // Your opponent's seat is on top, the bar and the dice in the middle, and you and your cards below.
+        h('div', { class: ctx.three ? 'felt three' : 'felt' }, opponent(ctx), stage, centre(ctx), mine(ctx)),
+      ),
     ),
   );
 }
@@ -113,14 +142,20 @@ function die(value: number | null, cls = ''): HTMLElement {
   return h('span', { class: `die ${cls}`, label: `Die showing ${value}` }, ...cells);
 }
 
-function seatNotes(seat: Seat, i: number, mineSeat: boolean, blind: boolean, peeked: boolean): string[] {
-  const notes: string[] = [];
-  if (i === seat.visibleDie) notes.push(mineSeat ? 'opponent sees this' : 'you see this');
-  if (peeked) notes.push('you peeked');
-  if (blind) notes.push('hidden by Distortion');
-  if (seat.lockedAll[i]) notes.push('locked');
+type NoteKind = 'seen' | 'peeked' | 'blind' | 'locked';
+
+/** What the screen knows about one die besides its number. The 3D table draws the same four things as rings under the die. */
+function seatNotes(seat: Seat, i: number, mineSeat: boolean, blind: boolean, peeked: boolean): Array<{ kind: NoteKind; text: string }> {
+  const notes: Array<{ kind: NoteKind; text: string }> = [];
+  if (i === seat.visibleDie) notes.push({ kind: 'seen', text: mineSeat ? 'opponent sees this' : 'you see this' });
+  if (peeked) notes.push({ kind: 'peeked', text: 'you peeked' });
+  if (blind) notes.push({ kind: 'blind', text: 'hidden by Distortion' });
+  if (seat.lockedAll[i]) notes.push({ kind: 'locked', text: 'locked' });
   return notes;
 }
+
+const diceNotesFor = (seat: Seat, mineSeat: boolean) =>
+  seat.dice.map((value, i) => seatNotes(seat, i, mineSeat, mineSeat && value === null, !mineSeat && value !== null && i !== seat.visibleDie));
 
 function slot(value: number | null, i: number, seat: Seat, mineSeat: boolean): HTMLElement {
   const notes = seatNotes(seat, i, mineSeat, mineSeat && value === null, !mineSeat && value !== null && i !== seat.visibleDie);
@@ -129,7 +164,7 @@ function slot(value: number | null, i: number, seat: Seat, mineSeat: boolean): H
     { class: 'slot' },
     die(value, i === seat.visibleDie ? 'seen' : ''),
     h('small', {}, `Die ${i + 1}`),
-    h('small', {}, notes.join(', ') || '\u00a0'),
+    h('small', {}, notes.map((n) => n.text).join(', ') || '\u00a0'),
   );
 }
 
@@ -153,7 +188,7 @@ function shots(losses: number): HTMLElement {
             class: n <= losses ? 'gone' : n === next ? 'next' : '',
             title: `Shot ${n}: ${odds(lossesToChance(n))} chance of passing out`,
           },
-          glassSprite(n <= losses ? 'empty' : n === 6 ? 'limit' : 'full'),
+          glassSprite(n <= losses ? 'empty' : 'full'),
         ),
       ),
     ),
@@ -175,6 +210,15 @@ function seatHead(name: string, losses: number, jammed: boolean, avatar?: number
 
 // ------------------------------------------------------------------ seats
 
+/** The little coloured notes about dice that the 3D table shows as rings: one chip per die that has something to say. */
+function notesLine(seat: Seat, mineSeat: boolean): HTMLElement | null {
+  const chips: HTMLElement[] = [];
+  diceNotesFor(seat, mineSeat).forEach((notes, i) => {
+    for (const n of notes) chips.push(h('span', { class: `note ${n.kind}`, title: 'Shown as a ring under the die on the table' }, `Die ${i + 1}: ${n.text}`));
+  });
+  return chips.length > 0 ? h('p', { class: 'notes', label: 'About the dice' }, ...chips) : null;
+}
+
 function opponent(ctx: Ctx): HTMLElement {
   const o = ctx.v.opponent;
   const backs = Array.from({ length: o.handSize }, () => h('span', { class: 'back' }));
@@ -182,14 +226,24 @@ function opponent(ctx: Ctx): HTMLElement {
     o.faceDownCount > 0
       ? Array.from({ length: o.faceDownCount }, () => h('span', { class: 'fd filled' }, 'Face down'))
       : [h('span', { class: 'fd' }, 'No face-down cards')];
+  // With the 3D table the dice, hand and face-down cards are on the table, so these flat copies stay only for screen readers.
+  const flat = ctx.three ? ' sr' : '';
   return h(
     'section',
-    { class: 'seat' },
+    { class: ctx.three ? 'seat theirs three' : 'seat theirs' },
     seatHead(ctx.oppName, o.losses, o.jammed, ctx.game.online?.opponent?.avatar),
-    h('div', { class: 'dice' }, ...o.dice.map((d, i) => slot(d, i, o, false))),
+    ctx.three
+      ? h(
+          'p',
+          { class: 'tally' },
+          `${o.handSize} ${o.handSize === 1 ? 'card' : 'cards'} in hand, ${o.faceDownCount} face down`,
+        )
+      : null,
+    ctx.three ? notesLine(o, false) : null,
+    h('div', { class: `dice${flat}` }, ...o.dice.map((d, i) => slot(d, i, o, false))),
     h(
       'div',
-      { class: 'tray' },
+      { class: `tray${flat}` },
       h('div', { class: 'backs', label: `${o.handSize} cards in hand` }, ...backs, h('small', {}, `${o.handSize} cards`)),
       h('div', { class: 'fds' }, ...slots),
     ),
@@ -236,7 +290,8 @@ function mine(ctx: Ctx): HTMLElement {
     'section',
     { class: 'seat mine' },
     seatHead(ctx.myName, m.losses, m.jammed, ctx.game.online?.me.avatar),
-    h('div', { class: 'dice' }, ...m.dice.map((d, i) => slot(d, i, m, true))),
+    ctx.three ? notesLine(m, true) : null,
+    h('div', { class: ctx.three ? 'dice sr' : 'dice' }, ...m.dice.map((d, i) => slot(d, i, m, true))),
     totalLine(ctx),
     rerollBox(ctx),
     m.faceDown.length > 0
@@ -272,6 +327,12 @@ function mine(ctx: Ctx): HTMLElement {
 
 // ------------------------------------------------------------ free reroll
 
+function toggleReroll(ctx: Ctx, i: number): void {
+  const picks = ctx.ui.rerolling ?? [];
+  ctx.ui.rerolling = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i].sort((a, b) => a - b);
+  ctx.refresh();
+}
+
 /** Once per round, on your turn, no action needed. Only the die your opponent can see is public. */
 function rerollBox(ctx: Ctx): HTMLElement | null {
   const { ui, v } = ctx;
@@ -288,10 +349,7 @@ function rerollBox(ctx: Ctx): HTMLElement | null {
   }
 
   const open = v.me.dice.map((_, i) => i).filter((i) => !v.me.lockedAll[i]);
-  const toggle = (i: number) => {
-    ui.rerolling = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i].sort((a, b) => a - b);
-    ctx.refresh();
-  };
+  const toggle = (i: number) => toggleReroll(ctx, i);
   return h(
     'div',
     { class: 'panel' },
@@ -341,6 +399,92 @@ function picker(
   );
 }
 
+/** One way of picking a die, shared by the buttons in the panel and by clicking the die on the 3D table. */
+interface DiePick {
+  /** True for dice that cannot be picked. */
+  off: (i: number) => boolean;
+  current: number | undefined;
+  set: (i: number) => void;
+}
+
+interface PanelPicks {
+  mine?: DiePick;
+  theirs?: DiePick;
+  link?: DiePick;
+}
+
+function selectedCard(ctx: Ctx): { card: Card; down: boolean } | null {
+  const sel = ctx.ui.selected;
+  if (!sel) return null;
+  const card = sel.down ? ctx.v.me.faceDown.find((f) => f.card.id === sel.cardId)?.card : ctx.v.me.hand.find((c) => c.id === sel.cardId);
+  return card ? { card, down: sel.down } : null;
+}
+
+/** Which dice the selected card can use, and how to choose them. The only place these rules live. */
+function panelPicks(ctx: Ctx, card: Card, down: boolean): PanelPicks {
+  const { ui, v } = ctx;
+  const def = CARD_DEFS[card.name];
+  const picks: PanelPicks = {};
+  const setParams = (patch: Partial<CardParams>) => {
+    ui.params = { ...ui.params, ...patch };
+    ctx.refresh();
+  };
+  const answerOnly = down && def.category === 'defense';
+  for (const kind of answerOnly ? [] : inputsFor(card.name)) {
+    if (kind === 'die') {
+      picks.mine = { off: (i) => v.me.lockedAll[i], current: ui.params.die, set: (i) => setParams({ die: i }) };
+    } else if (kind === 'target' || kind === 'hiddenTarget') {
+      picks.theirs = {
+        off: (i) =>
+          (card.name !== 'Read' && card.name !== 'Peek' && v.opponent.lockedAll[i]) ||
+          (kind === 'hiddenTarget' && i === v.opponent.visibleDie) ||
+          (card.name === 'Peek' && v.opponent.dice[i] !== null),
+        current: ui.params.target,
+        set: (i) => setParams({ target: i }),
+      };
+    }
+  }
+  if (!down && def.needsLink) {
+    picks.link = {
+      off: () => false,
+      current: ui.link ?? undefined,
+      set: (i) => {
+        ui.link = i;
+        ctx.refresh();
+      },
+    };
+  }
+  return picks;
+}
+
+/** What can be clicked on the 3D table right now: the dice of the open free reroll, or of the selected card. */
+function pickersFor(ctx: Ctx): Pickers {
+  const { ui, v } = ctx;
+  if (!ctx.myTurn) return {};
+  const make = (dice: unknown[], pick: DiePick): Picker => ({
+    enabled: dice.map((_, i) => !pick.off(i)),
+    selected: pick.current === undefined ? [] : [pick.current],
+    onPick: pick.set,
+  });
+  if (ui.rerolling !== null) {
+    return {
+      me: {
+        enabled: v.me.dice.map((_, i) => !v.me.lockedAll[i]),
+        selected: ui.rerolling,
+        onPick: (i) => toggleReroll(ctx, i),
+      },
+    };
+  }
+  const chosen = selectedCard(ctx);
+  if (!chosen) return {};
+  const picks = panelPicks(ctx, chosen.card, chosen.down);
+  const mine = picks.mine ?? picks.link;
+  return {
+    me: mine ? make(v.me.dice, mine) : undefined,
+    opp: picks.theirs ? make(v.opponent.dice, picks.theirs) : undefined,
+  };
+}
+
 const dieOpts = (values: Array<number | null>, off: (i: number) => boolean): Opt[] =>
   values.map((d, i) => ({
     value: i,
@@ -354,48 +498,35 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
   const { ui, v } = ctx;
   const sel = ui.selected;
   if (!sel) return null;
-  const card = sel.down
-    ? v.me.faceDown.find((f) => f.card.id === sel.cardId)?.card
-    : v.me.hand.find((c) => c.id === sel.cardId);
-  if (!card) {
+  const chosen = selectedCard(ctx);
+  if (!chosen) {
     ui.selected = null;
     return null;
   }
+  const card = chosen.card;
   const def = CARD_DEFS[card.name];
   const params = ui.params;
   const set = (patch: Partial<CardParams>) => {
     ui.params = { ...ui.params, ...patch };
     ctx.refresh();
   };
+  const picks = panelPicks(ctx, card, sel.down);
   const parts: Child[] = [h('h3', {}, card.name), h('p', {}, def.text)];
 
   const answerOnly = sel.down && def.category === 'defense';
   for (const kind of answerOnly ? [] : inputsFor(card.name)) {
     switch (kind) {
-      case 'die':
-        parts.push(
-          picker('Your die', dieOpts(v.me.dice, (i) => v.me.lockedAll[i]), params.die, (x) =>
-            set({ die: x as number }),
-          ),
-        );
+      case 'die': {
+        const pick = picks.mine;
+        if (pick) parts.push(picker('Your die', dieOpts(v.me.dice, pick.off), pick.current, (x) => pick.set(x as number)));
         break;
+      }
       case 'target':
-      case 'hiddenTarget':
-        parts.push(
-          picker(
-            'Their die',
-            dieOpts(
-              v.opponent.dice,
-              (i) =>
-                (card.name !== 'Read' && card.name !== 'Peek' && v.opponent.lockedAll[i]) ||
-                (kind === 'hiddenTarget' && i === v.opponent.visibleDie) ||
-                (card.name === 'Peek' && v.opponent.dice[i] !== null),
-            ),
-            params.target,
-            (x) => set({ target: x as number }),
-          ),
-        );
+      case 'hiddenTarget': {
+        const pick = picks.theirs;
+        if (pick) parts.push(picker('Their die', dieOpts(v.opponent.dice, pick.off), pick.current, (x) => pick.set(x as number)));
         break;
+      }
       case 'value':
         parts.push(picker('Set it to', NUMBERS, params.value, (x) => set({ value: x as number })));
         break;
@@ -428,13 +559,12 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
     }
   }
 
-  if (!sel.down && def.needsLink) {
-    parts.push(
-      picker('Link it to one of your dice', dieOpts(v.me.dice, () => false), ui.link ?? undefined, (x) => {
-        ui.link = x as number;
-        ctx.refresh();
-      }),
-    );
+  if (picks.link) {
+    const pick = picks.link;
+    parts.push(picker('Link it to one of your dice', dieOpts(v.me.dice, pick.off), pick.current, (x) => pick.set(x as number)));
+  }
+  if (ctx.three && (picks.mine || picks.theirs || picks.link)) {
+    parts.push(h('p', { class: 'muted' }, 'You can also click the dice on the table.'));
   }
 
   const buttons: Child[] = [];
@@ -562,7 +692,7 @@ function status(ctx: Ctx): HTMLElement {
       const el = game.lastShot ? shotElapsed(ctx.ui, game.lastShot, game.online?.room) : null;
       anim = el;
       body.push(
-        game.lastShot ? shotReveal(game.lastShot, el) : null,
+        game.lastShot && !ctx.three ? shotReveal(game.lastShot, el) : null,
         afterShot(
           el,
           h('p', {}, game.notice || (v.lastResult?.winner === null ? 'Tie. Nobody takes a shot.' : 'Round complete.')),
@@ -576,7 +706,7 @@ function status(ctx: Ctx): HTMLElement {
       anim = el;
       body.push(
         h('p', { class: 'big' }, v.winner === ctx.you ? 'You win the match.' : `${ctx.oppName} wins the match.`),
-        game.lastShot ? shotReveal(game.lastShot, el) : null,
+        game.lastShot && !ctx.three ? shotReveal(game.lastShot, el) : null,
         afterShot(
           el,
           game.notice ? h('p', {}, game.notice) : null,
@@ -650,7 +780,6 @@ function shotElapsed(ui: UiState, shot: Shot, room?: string): number | null {
 function shotReveal(shot: Shot, elapsed: number | null): HTMLElement {
   const n = Math.max(1, Math.round(1 / shot.chance));
   const picked = (shot.round * 3 + shot.player) % n;
-  const limit = shot.eliminated ? picked : (picked + 1) % n;
   const animating = elapsed !== null;
   return h(
     'div',
@@ -663,7 +792,7 @@ function shotReveal(shot: Shot, elapsed: number | null): HTMLElement {
         'span',
         { class: `glass${i === picked ? ' picked' : ' dim'}` },
         animating ? h('span', { class: 'pre' }, glassSprite('full')) : null,
-        h('span', { class: 'post' }, glassSprite(i === limit ? 'limit' : i === picked ? 'empty' : 'full')),
+        h('span', { class: 'post' }, glassSprite(i === picked ? 'empty' : 'full')),
       ),
     ),
   );
@@ -701,8 +830,8 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
 function centre(ctx: Ctx): HTMLElement {
   return h(
     'section',
-    { class: 'centre' },
-    h('div', { class: 'plate' }, h('span', {}, 'Closest wins'), h('strong', {}, ctx.v.target)),
+    { class: ctx.three ? 'centre three' : 'centre' },
+    h('div', { class: ctx.three ? 'plate slim' : 'plate' }, h('span', {}, 'Closest wins'), h('strong', {}, ctx.v.target)),
     status(ctx),
     resultPanel(ctx),
   );

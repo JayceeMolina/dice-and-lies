@@ -6,7 +6,7 @@ Each round, both players roll dice and try to land closest to a random target nu
 
 ## Status
 
-The rules engine is done and tested. You can play a full match against a simple bot, or play a friend on the same Wi-Fi, in a pixel-art style with a 3D table and an animated Drink Roulette.
+The rules engine is done and tested. You can play a full match against a simple bot, or play a friend on the same Wi-Fi, in a pixel-art style, across a 3D bar table, with animated hands, cards and Drink Roulette.
 
 | Step | What | State |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ The rules engine is done and tested. You can play a full match against a simple 
 | 3 | 2D art pass and Drink Roulette animation | Done |
 | 4 | 1v1 with a friend on the same Wi-Fi (no accounts) | Done |
 | 5 | A simple 3D table (three.js, vetted like any package) | Done |
+| 5b | The 3D bar: first-person hands, card and drinking animation, bar room | Done |
 | 6 | Internet play from a free host | Planned |
 
 Later: a balance simulator (bot vs bot over thousands of matches).
@@ -34,9 +35,20 @@ npm run check:safe
 
 Press Ctrl+C to stop the server.
 
-### The 3D table
+### The 3D bar
 
-Above the play area there is a small 3D table: felt and wood under a lamp, tumbling pixel dice, the target chip, your face-down cards, and each player's **tolerance** as a row of glasses (one tips over for every loss). Your opponent sits across as a cardboard cut-out with the picture they chose. It is a picture of the same game: it is drawn only from what the page already shows you, so hidden dice stay as "?" and it never decides anything. The **3D table** button in the header turns it off, and the flat table works exactly the same if your browser cannot do 3D. It is built with three.js, which is bundled with the game, and no models or images are downloaded.
+The screen runs top to bottom like the table: your opponent's seat on top, the **3D bar table** in the middle, then the target and whose turn it is, then your seat with your hand of cards.
+
+The table is a small bar, seen from your stool. Wood panelling, a back-bar of bottles, a neon sign, two hanging lamps with beams of light, a candle and dust floating in the light. You see your own two hands at the bottom of the screen. They scoop up your dice, shake them and throw them; they carry a card to the table when you set one face down; they hold a card up for both of you to read when you play it; and they pick up a glass and drink it. Your opponent does the same from across the table.
+
+- **Face-down cards** fly from your hand to the table, and flip over when they are used.
+- **Played cards** rise up and show their picture, then settle on the pile. A short note says who played what.
+- **Drink Roulette** is each player's tolerance: six glasses, **all the same drink**. After a loss the hand takes the next glass, drinks it and puts it down on its side. If it was one too many, you see your eyes close and the camera sink, or your opponent's cut-out topple backwards.
+- **Dice** can be clicked right on the table when a card asks you to choose one. The buttons below still work, and so does the keyboard.
+
+It is a picture of the same game: it is drawn only from what the page already shows you, so hidden dice stay as "?" and it never decides anything. The **3D table** button in the header turns it off. The flat table, which has everything the 3D one shows, appears instead if your browser cannot do 3D or you turn it off, and it is also what a screen reader reads. With "reduce motion" set in your system, the 3D table shows each result without the movement.
+
+Everything is built in code (boxes, cylinders and pixel textures drawn on a canvas) with three.js, which is bundled with the game. No models, images or sounds are downloaded.
 
 ### Play a friend on the same Wi-Fi
 
@@ -73,8 +85,11 @@ src/net/
   limits.ts     simple per-address rate limiter
   *.test.ts     tests for all of the above (privacy, spoofing, limits, timers)
 src/table3d/
-  layout.ts     the table as plain numbers: where things sit, how a die lands, how a toss moves (tested)
-  scene.ts      the three.js scene: cloth, rim, dice, chip, cards, glasses, cut-out (loaded only when needed)
+  layout.ts     the table as plain numbers: where things sit, how dice, hands, cards and glasses move (tested)
+  scene.ts      the three.js scene: cloth, rim, dice, chip, cards, glasses, cut-out, camera (loaded only when needed)
+  bar.ts        the bar room: panelling, bottles, neon sign, lamps, candle, dust
+  hands.ts      the two blocky hands and their arms
+  textures.ts   every texture, drawn on a canvas in code
   stage.ts      puts the canvas on the page, loads the scene late, falls back to the flat table
 src/ui/
   main.ts       starts the page: lobby, bot game or online game

@@ -183,14 +183,40 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 }
 @media (max-width: 520px) { .result th, .result td { padding: .3rem .2rem; } .result table { font-size: .95rem; } .tray-glasses { --hop: .45; gap: .4rem; padding-inline: 1rem; } }
 
-/* The 3D table. It is a picture of the same game, so it is hidden from screen readers and costs nothing if it is off. */
+/* The 3D bar table. It is a picture of the same game, so it is hidden from screen readers and costs nothing if it is off. */
 .stage {
-  position: relative; margin: -.1rem -.1rem 1.1rem; border: 3px solid var(--ink); border-radius: 10px; overflow: hidden;
-  aspect-ratio: 21 / 10; min-height: 11rem; max-height: 25rem;
-  background: radial-gradient(ellipse at 50% 30%, #4a2d6b, var(--ink) 78%); box-shadow: 0 4px 0 var(--ink);
+  position: relative; margin: 0; border: 4px solid var(--ink); border-radius: 12px; overflow: hidden;
+  aspect-ratio: 16 / 9; min-height: 15rem; max-height: min(36rem, 62vh);
+  background: #120a1a; box-shadow: 0 5px 0 var(--ink), 0 0 0 3px var(--wood-dark);
 }
-.stage canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-@media (max-width: 520px) { .stage { aspect-ratio: 4 / 3; margin-inline: 0; } }
+.stage canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: manipulation; }
+@media (max-width: 520px) { .stage { aspect-ratio: 4 / 3; max-height: 70vh; } }
+
+/* Which card was just played, for a moment, over the table. The feed says the same in words. */
+.toasts { position: absolute; left: 0; right: 0; top: .6rem; display: grid; gap: .35rem; justify-items: center; pointer-events: none; }
+.toast { padding: .2rem .8rem; background: rgba(22, 13, 31, .86); border: 2px solid var(--cat, var(--edge)); border-radius: 8px; font: 700 1.15rem var(--pixel); color: var(--text); box-shadow: 0 3px 0 rgba(0, 0, 0, .4); animation: toast 2.6s ease-out both; }
+.toast.me { border-bottom-width: 4px; }
+@keyframes toast { 0% { opacity: 0; transform: translateY(-.5rem); } 10%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-.3rem); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+/* With the 3D table showing, the flat dice and trays stay for screen readers only. */
+.sr { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.felt.three .seat { padding: .7rem 1.1rem; }
+.felt.three .seat.theirs { background: #34204c; }
+.tally { margin: .1rem 0 0; color: var(--muted); font-size: .92rem; }
+
+/* What the screen knows about a die, in the colour of the ring under it on the table. */
+.notes { display: flex; flex-wrap: wrap; gap: .3rem .5rem; margin: .45rem 0 .1rem; }
+.note { padding: .05rem .5rem .1rem; border: 2px solid var(--c); border-radius: 6px; color: var(--c); font: 400 .98rem var(--pixel); }
+.note.seen { --c: var(--amber); } .note.peeked { --c: var(--mint); } .note.locked { --c: #8fb8ff; } .note.blind { --c: var(--cranberry); }
+
+.centre.three { grid-template-columns: auto minmax(0, 1fr); align-items: start; justify-items: stretch; text-align: left; gap: .9rem 1.1rem; }
+.centre.three .status { max-width: none; }
+.centre.three .status.result { grid-column: 1 / -1; }
+.plate.slim { width: 6.2rem; height: 6.2rem; }
+.plate.slim span { font-size: .72rem; }
+.plate.slim strong { font-size: 2.6rem; }
+@media (max-width: 40rem) { .centre.three { grid-template-columns: minmax(0, 1fr); justify-items: center; } .centre.three .status { text-align: center; } }
 
 /* Hand */
 .row { display: flex; flex-wrap: wrap; gap: .8rem; align-items: stretch; margin-top: 1rem; }

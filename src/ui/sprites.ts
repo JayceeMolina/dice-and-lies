@@ -117,8 +117,6 @@ const GLASS_PALETTES = {
   full: { o: INK, w: '#ffffff', g: '#c9e6ff', l: '#f2a33a', d: '#c9731c' },
   /** A drained glass: clear all the way down. */
   empty: { o: INK, w: '#ffffff', g: '#c9e6ff', l: '#c9e6ff', d: '#9fc4e6' },
-  /** The glass that is one too many: the same drink, but a hot red. */
-  limit: { o: INK, w: '#ffffff', g: '#c9e6ff', l: '#ff6b5e', d: '#c2352f' },
 } as const;
 
 export type GlassKind = keyof typeof GLASS_PALETTES;
@@ -190,6 +188,20 @@ export function categorySprite(category: CardCategory): SVGSVGElement {
   return draw(SPRITES[CATEGORY_SPRITES[category]], CATEGORY_PALETTES[category], '');
 }
 
+/** The picture on the face of a card of this category, as plain pixels for the 3D table. */
+export function categoryPixels(category: CardCategory): { width: number; height: number; pixels: Pixel[]; accent: string; dark: string } {
+  const grid = SPRITES[CATEGORY_SPRITES[category]];
+  const palette = CATEGORY_PALETTES[category];
+  const pixels: Pixel[] = [];
+  grid.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const color = palette[row[x]];
+      if (row[x] !== '.' && color) pixels.push({ x, y, color });
+    }
+  });
+  return { width: SPRITE_SIZE, height: grid.length, pixels, accent: palette.a, dark: palette.b };
+}
+
 // ------------------------------------------------------------------ avatars
 
 /**
@@ -246,6 +258,13 @@ export interface Pixel {
   x: number;
   y: number;
   color: string;
+}
+
+/** The colours of one avatar that matter outside its picture: skin for hands, shirt for sleeves, hair. */
+export function avatarColors(id: number): { skin: string; shirt: string; hair: string; hat: string } {
+  const safe = Number.isInteger(id) && id >= 0 && id < AVATAR_COUNT ? id : 0;
+  const p = AVATAR_PALETTES[safe];
+  return { skin: p.s, shirt: p.c, hair: p.h, hat: p.t };
 }
 
 /**

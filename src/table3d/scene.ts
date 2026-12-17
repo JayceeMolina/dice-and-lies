@@ -1,43 +1,118 @@
 /**
- * The 3D table: a felt table under a lamp, tumbling dice, a target chip, face-down cards and your
- * tolerance as a row of glasses. Everything is built from boxes and cylinders with small pixel
- * textures drawn in code, so there are no model or image files and nothing is downloaded.
+ * The 3D bar table, seen from your seat: felt table under two lamps, a bar behind your opponent, tumbling
+ * dice, cards that fly in and flip, a row of glasses for each player's tolerance, and hands that roll,
+ * place cards and drink. Everything is built from boxes and cylinders with small pixel textures drawn in
+ * code, so there are no model or image files and nothing is downloaded.
  *
- * It only ever draws what `layout.snapshotOf` gives it, which comes from the same view as the rest
- * of the screen. Hidden dice are plain "?" cubes. The scene never decides anything about the game.
+ * It only ever draws what `layout.snapshotOf` and `layout.eventsOf` give it, which come from the same
+ * view as the rest of the screen. Hidden dice are plain "?" cubes. The scene never decides anything about
+ * the game, it only shows it.
  */
 import * as THREE from 'three';
-import { Rng } from '../engine/rng';
-import { avatarPixels } from '../ui/sprites';
+import type { CardCategory, CardName } from '../engine/types';
+import { avatarColors } from '../ui/sprites';
+import { buildBar } from './bar';
+import { createHand, type HandRig } from './hands';
 import {
+  CAMERA,
+  CARD_H,
+  CARD_W,
   DIE_REST_Y,
   DIE_SIZE,
+  DRINK_MS,
   FACE_VALUES,
+  GLASS,
   GLASS_COUNT,
+  HOVER_IN_MS,
+  PILE_MAX,
+  PLACE_MS,
+  PLAY_MS,
   TABLE,
+  THROW_MS,
+  THROW_RELEASE_MS,
   TOSS_MS,
   cardSpots,
+  carryHand,
   diceSpots,
+  drinkPose,
+  faintAmount,
+  fallAngle,
   glassSpots,
+  handRest,
   hiddenQuat,
+  inPalm,
   makeToss,
+  marksMask,
+  pileSpot,
+  placePose,
+  playPose,
   restQuat,
   seedOf,
+  throwFrom,
+  throwHand,
   tossPose,
+  type CardPose,
+  type HandPose,
+  type PlayEvent,
   type Quat,
+  type TableEvents,
   type TableSnapshot,
   type Toss,
+  type Vec3,
 } from './layout';
+import {
+  AMBER,
+  CRANBERRY,
+  CREAM,
+  WOOD_DARK,
+  blobShadow,
+  cardBack,
+  cardFront,
+  chipCanvas,
+  dieFace,
+  feltTile,
+  lidCanvas,
+  pickRingCanvas,
+  ringCanvas,
+  standeeCanvas,
+  starCanvas,
+  texture,
+  vignetteCanvas,
+  woodTile,
+  zonesCanvas,
+} from './textures';
 
 export interface TableLabels {
   myName: string;
   oppName: string;
-  /** Avatar number of the opponent, or undefined for the bot. */
+  /** Avatar numbers. Undefined for the bot (opponent) or a guest (you). */
+  myAvatar?: number;
   oppAvatar?: number;
 }
 
+/** What the player can click on one side's dice, and what they have clicked. */
+export interface Picker {
+  enabled: boolean[];
+  selected: number[];
+  onPick(index: number): void;
+}
+
+export interface Pickers {
+  me?: Picker;
+  opp?: Picker;
+}
+
+export interface TableInput {
+  snap: TableSnapshot;
+  labels: TableLabels;
+  events: TableEvents;
+  pickers: Pickers;
+}
+
 export interface TableScene {
-  update(snap: TableSnapshot, labels: TableLabels): void;
+  update(input: TableInput): void;
+  /** The place on the page a card was clicked, so it can fly from there when it is played. */
+  noteCardOrigin(card: CardName, clientX: number, clientY: number): void;
   resize(): void;
   dispose(): void;
 }
@@ -47,233 +122,75 @@ export interface TableOptions {
   reducedMotion: boolean;
   /** Called if the browser takes the graphics context away. The page then shows the plain table. */
   onLost: () => void;
+  /** A short caption for a card that was just played. It is only for show, the feed says the same in words. */
+  onToast: (text: string, category: CardCategory, side: 'me' | 'opp') => void;
 }
-
-const CREAM = '#f6ecd2';
-const INK = '#160d1f';
-const FELT = '#1d6a58';
-const WOOD = '#8a5a34';
-const WOOD_DARK = '#5c3a20';
-const AMBER = '#f2a33a';
-const CRANBERRY = '#e8456b';
 
 /** Roughly how many page pixels one pixel of the 3D picture covers, so it matches the pixel art. */
 const CSS_PER_PIXEL = 2;
+const FRAME_MS = 1000 / 30;
 
-// ------------------------------------------------------------------ small drawing helpers
+const STANDEE_Z = -3.25;
+const STANDEE_SIZE = 2.7;
+const STANDEE_Y = 0.22;
 
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d');
-  if (!g) throw new Error('No 2D canvas');
-  g.imageSmoothingEnabled = false;
-  return [c, g];
-}
-
-function texture(c: HTMLCanvasElement, opts: { crisp?: boolean; repeat?: [number, number] } = {}): THREE.CanvasTexture {
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  if (opts.crisp) {
-    t.magFilter = THREE.NearestFilter;
-    t.minFilter = THREE.NearestFilter;
-    t.generateMipmaps = false;
-  }
-  if (opts.repeat) {
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(opts.repeat[0], opts.repeat[1]);
-  }
-  t.anisotropy = 4;
-  return t;
-}
-
-const PIPS: number[][] = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
-const QUESTION = ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'];
-
-/** One face of a die: cream with chunky pips, or a "?" when we may not know. 16 by 16 so each pip is a few big pixels. */
-function dieFace(value: number | null): HTMLCanvasElement {
-  const [c, g] = canvas(16, 16);
-  g.fillStyle = CREAM;
-  g.fillRect(0, 0, 16, 16);
-  g.fillStyle = '#dccfa8';
-  g.fillRect(0, 15, 16, 1);
-  g.fillRect(15, 0, 1, 16);
-  if (value === null) {
-    g.fillStyle = '#6a5a80';
-    QUESTION.forEach((row, y) => {
-      for (let x = 0; x < 5; x++) if (row[x] === '#') g.fillRect(3 + x * 2, 1 + y * 2, 2, 2);
-    });
-    return c;
-  }
-  for (const cell of PIPS[value] ?? []) {
-    const cx = 4 + (cell % 3) * 4;
-    const cy = 4 + Math.floor(cell / 3) * 4;
-    g.fillStyle = value === 1 ? CRANBERRY : INK;
-    if (value === 1) g.fillRect(5, 5, 5, 5);
-    else g.fillRect(cx - 1, cy - 1, 3, 3);
-  }
-  return c;
-}
-
-function feltTile(): HTMLCanvasElement {
-  const [c, g] = canvas(32, 32);
-  g.fillStyle = FELT;
-  g.fillRect(0, 0, 32, 32);
-  const r = new Rng(7);
-  for (let i = 0; i < 90; i++) {
-    g.fillStyle = r.next() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.07)';
-    g.fillRect(r.int(0, 31), r.int(0, 31), 1 + r.int(0, 1), 1);
-  }
-  return c;
-}
-
-function woodTile(): HTMLCanvasElement {
-  const [c, g] = canvas(64, 16);
-  g.fillStyle = WOOD;
-  g.fillRect(0, 0, 64, 16);
-  const r = new Rng(21);
-  for (let y = 0; y < 16; y += 2) {
-    g.fillStyle = r.next() > 0.5 ? 'rgba(0,0,0,0.13)' : 'rgba(255,220,170,0.08)';
-    g.fillRect(0, y, 64, 1 + r.int(0, 1));
-  }
-  g.fillStyle = 'rgba(0,0,0,0.2)';
-  for (let i = 0; i < 5; i++) g.fillRect(r.int(0, 60), r.int(0, 15), 3 + r.int(0, 6), 1);
-  return c;
-}
-
-/** Chalk-line zones and the ring round the target, drawn once over the whole cloth. */
-function zonesCanvas(): HTMLCanvasElement {
-  const perUnit = 80;
-  const w = Math.round(TABLE.halfW * 2 * perUnit);
-  const h = Math.round(TABLE.halfD * 2 * perUnit);
-  const [c, g] = canvas(w, h);
-  g.strokeStyle = 'rgba(246,236,210,0.38)';
-  g.lineWidth = 3;
-  g.setLineDash([10, 8]);
-  const x = TABLE.halfW - 0.6;
-  const rect = (z0: number, z1: number) => g.strokeRect((TABLE.halfW - x) * perUnit, (z0 + TABLE.halfD) * perUnit, x * 2 * perUnit, (z1 - z0) * perUnit);
-  rect(0.4, 1.8);
-  rect(-1.8, -0.4);
-  g.setLineDash([]);
-  g.lineWidth = 4;
-  g.beginPath();
-  g.ellipse(w / 2, h / 2, 1.1 * perUnit, 1.1 * perUnit, 0, 0, Math.PI * 2);
-  g.stroke();
-  return c;
-}
-
-function blobShadow(): HTMLCanvasElement {
-  const [c, g] = canvas(32, 32);
-  const grad = g.createRadialGradient(16, 16, 2, 16, 16, 16);
-  grad.addColorStop(0, 'rgba(0,0,0,0.55)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 32, 32);
-  return c;
-}
-
-function cardBack(): HTMLCanvasElement {
-  const [c, g] = canvas(32, 44);
-  g.fillStyle = INK;
-  g.fillRect(0, 0, 32, 44);
-  g.fillStyle = CRANBERRY;
-  g.fillRect(2, 2, 28, 40);
-  g.fillStyle = CREAM;
-  g.fillRect(5, 5, 22, 34);
-  g.fillStyle = CRANBERRY;
-  g.fillRect(7, 7, 18, 30);
-  g.fillStyle = CREAM;
-  // A diamond in the middle, built from rows.
-  for (let r = -10; r < 10; r += 2) {
-    const half = 10 - Math.abs(r + 1);
-    g.fillRect(16 - half, 22 + r, half * 2, 2);
-  }
-  return c;
-}
-
-function labelCanvas(text: string): HTMLCanvasElement {
-  const [c, g] = canvas(64, 16);
-  g.fillStyle = INK;
-  g.fillRect(0, 0, 64, 16);
-  g.fillStyle = WOOD_DARK;
-  g.fillRect(1, 1, 62, 14);
-  g.fillStyle = CREAM;
-  g.font = '14px "Jersey 10", ui-monospace, monospace';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(text.slice(0, 10), 32, 9, 58);
-  return c;
-}
-
-const DIGITS: Record<string, string[]> = {
-  '0': ['###', '#.#', '#.#', '#.#', '###'],
-  '1': ['.#.', '##.', '.#.', '.#.', '###'],
-  '2': ['###', '..#', '###', '#..', '###'],
-  '3': ['###', '..#', '###', '..#', '###'],
-  '4': ['#.#', '#.#', '###', '..#', '..#'],
-  '5': ['###', '#..', '###', '..#', '###'],
-  '6': ['###', '#..', '###', '#.#', '###'],
-  '7': ['###', '..#', '..#', '..#', '..#'],
-  '8': ['###', '#.#', '###', '#.#', '###'],
-  '9': ['###', '#.#', '###', '..#', '###'],
-};
-
-/** The target chip: red, with a dashed ring and the number in chunky hand-made digits that stay readable when small. */
-function chipCanvas(target: number): HTMLCanvasElement {
-  const [c, g] = canvas(32, 32);
-  g.fillStyle = INK;
-  g.beginPath();
-  g.arc(16, 16, 16, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = CRANBERRY;
-  g.beginPath();
-  g.arc(16, 16, 14, 0, Math.PI * 2);
-  g.fill();
-  g.strokeStyle = 'rgba(246,236,210,0.7)';
-  g.lineWidth = 1;
-  g.setLineDash([2, 2]);
-  g.beginPath();
-  g.arc(16, 16, 13, 0, Math.PI * 2);
-  g.stroke();
-  g.setLineDash([]);
-  const text = String(Math.max(0, Math.floor(target))).slice(0, 3);
-  const k = text.length > 2 ? 2 : 3;
-  const width = (text.length * 4 - 1) * k;
-  const x0 = Math.round(16 - width / 2);
-  const y0 = Math.round(16 - (5 * k) / 2);
-  for (const [dx, dy, color] of [[1, 1, INK], [0, 0, CREAM]] as const) {
-    g.fillStyle = color;
-    [...text].forEach((ch, i) => {
-      (DIGITS[ch] ?? DIGITS['0']).forEach((row, y) => {
-        for (let x = 0; x < 3; x++) if (row[x] === '#') g.fillRect(x0 + i * 4 * k + x * k + dx, y0 + y * k + dy, k, k);
-      });
-    });
-  }
-  return c;
-}
-
-function standeeCanvas(avatar: number): HTMLCanvasElement {
-  const { width, height, pixels } = avatarPixels(avatar);
-  const k = 10;
-  const [c, g] = canvas(width * k, height * k);
-  for (const p of pixels) {
-    g.fillStyle = p.color;
-    g.fillRect(p.x * k, p.y * k, k, k);
-  }
-  return c;
-}
+type Side = 'me' | 'opp';
+const SIDES: Side[] = ['me', 'opp'];
+const other = (s: Side): Side => (s === 'me' ? 'opp' : 'me');
 
 // ------------------------------------------------------------------ the scene
+
+interface DieAnim {
+  start: number;
+  toss: Toss;
+  /** Present while the hand still holds the die. */
+  carry: { side: Side; row: [number, number]; at: Vec3 } | null;
+}
 
 interface DieRig {
   mesh: THREE.Mesh;
   shadow: THREE.Mesh;
-  value: number | null;
-  mats: THREE.MeshLambertMaterial[];
-  toss: { toss: Toss; start: number } | null;
+  marks: THREE.Mesh;
+  pick: THREE.Mesh;
+  value: number | null | undefined;
   rest: Quat;
   spot: { x: number; z: number };
+  anim: DieAnim | null;
+  /** Lifted a little because it is picked. */
+  lift: number;
+}
+
+interface CardFlight {
+  start: number;
+  /** The pose the card took off from. */
+  from: CardPose;
+  kind: 'place' | 'play';
+  /** Where it lands (place) or goes to after it was shown (play). */
+  to: { x: number; z: number; y: number; yaw: number };
+  side: Side;
+}
+
+interface CardRig {
+  mesh: THREE.Mesh;
+  flight: CardFlight | null;
+  /** Where it settles when it is not flying. */
+  goal: { x: number; y: number; z: number; yaw: number };
+}
+
+interface GlassRig {
+  group: THREE.Group;
+  liquid: THREE.Mesh;
+  coaster: THREE.Mesh;
+  drunk: boolean;
+}
+
+interface HandCtl {
+  rig: HandRig;
+  side: Side;
+  kind: 'main' | 'off';
+  rest: HandPose;
+  cur: HandPose;
+  track: { start: number; dur: number; fn: (ms: number) => HandPose; from: HandPose } | null;
 }
 
 interface Tween {
@@ -283,10 +200,18 @@ interface Tween {
   done?: () => void;
 }
 
+const lerpPose = (a: HandPose, b: HandPose, u: number): HandPose => ({
+  pos: [a.pos[0] + (b.pos[0] - a.pos[0]) * u, a.pos[1] + (b.pos[1] - a.pos[1]) * u, a.pos[2] + (b.pos[2] - a.pos[2]) * u],
+  yaw: a.yaw + (b.yaw - a.yaw) * u,
+  pitch: a.pitch + (b.pitch - a.pitch) * u,
+  curl: a.curl + (b.curl - a.curl) * u,
+  roll: (a.roll ?? 0) + ((b.roll ?? 0) - (a.roll ?? 0)) * u,
+});
+
 export async function createTable(host: HTMLCanvasElement, options: TableOptions): Promise<TableScene | null> {
-  // Ask for the pixel font now, so names and the target number do not come out in a plain font.
+  // Ask for the pixel font now, so the sign and the target number do not come out in a plain font.
   try {
-    await document.fonts.load('30px "Jersey 10"');
+    await document.fonts.load('44px "Jersey 10"');
   } catch {
     // The plain monospace fallback is fine.
   }
@@ -298,17 +223,11 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     return null;
   }
   if (!renderer.getContext()) return null;
-  renderer.setClearColor(0x000000, 0);
+  renderer.setClearColor(0x120a1a, 1);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(32, 2, 0.1, 60);
-  const lookAt = new THREE.Vector3(0, 0.45, 0.2);
-
-  // ---- light: one warm lamp over the middle, a little purple bounce from the room
-  scene.add(new THREE.HemisphereLight(0xfff0d8, 0xc0a0a8, 2.5));
-  const lamp = new THREE.PointLight(0xffd9a0, 48, 0, 2);
-  lamp.position.set(0, 4.3, 0.2);
-  scene.add(lamp);
+  scene.fog = new THREE.Fog(0x120a1a, 11, 24);
+  const camera = new THREE.PerspectiveCamera(CAMERA.fov, 2, 0.1, 60);
 
   const disposables: Array<{ dispose(): void }> = [];
   const keep = <T extends { dispose(): void }>(x: T): T => {
@@ -316,8 +235,16 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     return x;
   };
 
+  // ---- light: warm lamps over the table, and a purple bounce from the room
+  scene.add(new THREE.HemisphereLight(0xfff0d8, 0xb08aa8, 2.3));
+  const lamp = new THREE.PointLight(0xffd9a0, 52, 0, 2);
+  lamp.position.set(0, 3.6, 0.2);
+  scene.add(lamp);
+
+  const bar = buildBar(scene, keep);
+
   // ---- cloth, rim and the body of the table
-  const feltMap = keep(texture(feltTile(), { repeat: [TABLE.halfW * 2 / 4, TABLE.halfD * 2 / 4] }));
+  const feltMap = keep(texture(feltTile(), { repeat: [(TABLE.halfW * 2) / 4, (TABLE.halfD * 2) / 4] }));
   const cloth = new THREE.Mesh(keep(new THREE.PlaneGeometry(TABLE.halfW * 2, TABLE.halfD * 2)), keep(new THREE.MeshLambertMaterial({ map: feltMap })));
   cloth.rotation.x = -Math.PI / 2;
   scene.add(cloth);
@@ -333,7 +260,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   const woodMap = keep(texture(woodTile(), { repeat: [4, 1] }));
   const woodMat = keep(new THREE.MeshLambertMaterial({ map: woodMap }));
   const woodDark = keep(new THREE.MeshLambertMaterial({ color: WOOD_DARK }));
-  const rimH = 0.32;
+  const rimH = 0.32; // its top is RIM_TOP (layout.ts)
   const rimPieces: Array<[number, number, number, number]> = [
     [0, -TABLE.halfD - TABLE.rim / 2, (TABLE.halfW + TABLE.rim) * 2, TABLE.rim],
     [0, TABLE.halfD + TABLE.rim / 2, (TABLE.halfW + TABLE.rim) * 2, TABLE.rim],
@@ -353,216 +280,380 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   const chipTex = keep(texture(chipCanvas(0), { crisp: true }));
   const chipSide = keep(new THREE.MeshLambertMaterial({ color: CRANBERRY }));
   const chipFace = keep(new THREE.MeshLambertMaterial({ map: chipTex }));
-  // The target chip leans toward you so its number reads over the dice in front of it.
-  const CHIP_R = 0.72;
-  const CHIP_TILT = 0.95;
+  // The chip leans towards you so its number reads over the dice in front of it.
+  const CHIP_R = 0.78;
+  const CHIP_TILT = 0.62;
   const CHIP_Y = CHIP_R * Math.sin(CHIP_TILT) + 0.1;
+  const CHIP_X = -3.55;
+  const CHIP_Z = 0.85;
   const chip = new THREE.Group();
   const chipDisc = new THREE.Group();
   chipDisc.add(new THREE.Mesh(keep(new THREE.CylinderGeometry(CHIP_R, CHIP_R, 0.16, 28)), chipSide));
-  // The number is a separate round sticker on top, so the picture is not turned sideways by the cylinder's own mapping.
   const sticker = new THREE.Mesh(keep(new THREE.CircleGeometry(CHIP_R, 28)), chipFace);
   sticker.rotation.x = -Math.PI / 2;
   sticker.position.y = 0.082;
   chipDisc.add(sticker);
   chipDisc.rotation.x = CHIP_TILT;
   chip.add(chipDisc);
-  chip.position.set(0, CHIP_Y, -0.35);
+  chip.position.set(CHIP_X, CHIP_Y, CHIP_Z);
   scene.add(chip);
-  const chipShadow = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(1.9, 1.9)),
-    keep(new THREE.MeshBasicMaterial({ map: keep(texture(blobShadow())), transparent: true, depthWrite: false })),
-  );
-  chipShadow.rotation.x = -Math.PI / 2;
-  chipShadow.position.set(0, 0.01, -0.1);
+
+  const shadowMat = keep(new THREE.MeshBasicMaterial({ map: keep(texture(blobShadow())), transparent: true, depthWrite: false }));
+  const flatShadow = (size: number) => {
+    const m = new THREE.Mesh(keep(new THREE.PlaneGeometry(size, size)), shadowMat.clone());
+    m.rotation.x = -Math.PI / 2;
+    return m;
+  };
+  const chipShadow = flatShadow(1.9);
+  chipShadow.position.set(CHIP_X, 0.01, CHIP_Z + 0.2);
   scene.add(chipShadow);
 
   // ---- dice
-  const faceTex: Record<string, THREE.CanvasTexture> = {};
-  const faceMat = (value: number | null): THREE.MeshLambertMaterial => {
+  const matCache = new Map<string, THREE.MeshLambertMaterial[]>();
+  const dieMaterials = (value: number | null): THREE.MeshLambertMaterial[] => {
     const key = String(value);
-    faceTex[key] ??= keep(texture(dieFace(value), { crisp: true }));
-    const m = new THREE.MeshLambertMaterial({ map: faceTex[key], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-    return keep(m);
+    let mats = matCache.get(key);
+    if (!mats) {
+      mats = FACE_VALUES.map((face) => {
+        const tex = keep(texture(dieFace(value === null ? null : face), { crisp: true }));
+        return keep(new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      });
+      matCache.set(key, mats);
+    }
+    return mats;
   };
   const dieGeo = keep(new THREE.BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE));
   const dieEdges = keep(new THREE.EdgesGeometry(dieGeo));
-  const edgeMat = keep(new THREE.LineBasicMaterial({ color: INK }));
-  const shadowMat = keep(new THREE.MeshBasicMaterial({ map: keep(texture(blobShadow())), transparent: true, depthWrite: false }));
-  const shadowGeo = keep(new THREE.PlaneGeometry(1.25, 1.25));
+  const edgeMat = keep(new THREE.LineBasicMaterial({ color: 0x160d1f }));
+  const ringGeo = keep(new THREE.PlaneGeometry(1.5, 1.5));
+  const pickGeo = keep(new THREE.PlaneGeometry(1.75, 1.75));
+  const ringMats = new Map<number, THREE.MeshBasicMaterial>();
+  const ringMat = (mask: number) => {
+    let m = ringMats.get(mask);
+    if (!m) {
+      m = keep(new THREE.MeshBasicMaterial({ map: keep(texture(ringCanvas(mask))), transparent: true, depthWrite: false }));
+      ringMats.set(mask, m);
+    }
+    return m;
+  };
+  const hintMat = keep(new THREE.MeshBasicMaterial({ map: keep(texture(pickRingCanvas(false))), transparent: true, depthWrite: false }));
+  const pickedMat = keep(new THREE.MeshBasicMaterial({ map: keep(texture(pickRingCanvas(true))), transparent: true, depthWrite: false }));
 
-  const rigs: Record<'me' | 'opp', DieRig[]> = { me: [], opp: [] };
+  const rigs: Record<Side, DieRig[]> = { me: [], opp: [] };
 
-  const dieMaterials = (value: number | null): THREE.MeshLambertMaterial[] =>
-    FACE_VALUES.map((face) => faceMat(value === null ? null : face));
-
-  function addDie(side: 'me' | 'opp'): DieRig {
-    const mats = dieMaterials(null);
-    const mesh = new THREE.Mesh(dieGeo, mats);
+  function addDie(side: Side): DieRig {
+    const mesh = new THREE.Mesh(dieGeo, dieMaterials(null));
     mesh.add(new THREE.LineSegments(dieEdges, edgeMat));
-    const shadow = new THREE.Mesh(shadowGeo, shadowMat.clone());
-    shadow.rotation.x = -Math.PI / 2;
+    const shadow = flatShadow(1.25);
     shadow.position.y = 0.012;
-    scene.add(mesh, shadow);
-    const rig: DieRig = { mesh, shadow, value: null, mats, toss: null, rest: [0, 0, 0, 1], spot: { x: 0, z: side === 'me' ? 1.2 : -1.2 } };
+    const marks = new THREE.Mesh(ringGeo, ringMat(0));
+    marks.rotation.x = -Math.PI / 2;
+    marks.position.y = 0.014;
+    marks.visible = false;
+    const pick = new THREE.Mesh(pickGeo, hintMat);
+    pick.rotation.x = -Math.PI / 2;
+    pick.position.y = 0.018;
+    pick.visible = false;
+    scene.add(mesh, shadow, marks, pick);
+    const rig: DieRig = { mesh, shadow, marks, pick, value: undefined, rest: [0, 0, 0, 1], spot: { x: 0, z: side === 'me' ? 1 : -1 }, anim: null, lift: 0 };
     rigs[side].push(rig);
     return rig;
   }
 
   function removeDie(rig: DieRig) {
-    scene.remove(rig.mesh, rig.shadow);
+    scene.remove(rig.mesh, rig.shadow, rig.marks, rig.pick);
     (rig.shadow.material as THREE.Material).dispose();
   }
 
-  function placeDie(rig: DieRig, pos: [number, number, number], q: Quat) {
-    rig.mesh.position.set(pos[0], pos[1], pos[2]);
+  function placeDie(rig: DieRig, pos: Vec3, q: Quat) {
+    rig.mesh.position.set(pos[0], pos[1] + rig.lift, pos[2]);
     rig.mesh.quaternion.set(q[0], q[1], q[2], q[3]);
-    rig.shadow.position.set(pos[0], 0.012, pos[2]);
     const lift = pos[1] - DIE_REST_Y;
     const s = 1 + lift * 0.5;
+    rig.shadow.position.set(pos[0], 0.012, pos[2]);
     rig.shadow.scale.set(s, s, 1);
-    (rig.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.25, 1 - lift * 0.45);
+    (rig.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.2, 1 - lift * 0.45);
+    rig.marks.position.set(pos[0], 0.014, pos[2]);
+    rig.pick.position.set(pos[0], 0.018, pos[2]);
   }
 
-  // ---- face-down cards and glasses
-  const cardTex = keep(texture(cardBack(), { crisp: true }));
-  const cardGeo = keep(new THREE.BoxGeometry(0.62, 0.025, 0.88));
+  // ---- cards: face down on the table, the other side's hand, cards in flight, the pile
+  const backTex = keep(texture(cardBack(), { crisp: true }));
+  const cardGeo = keep(new THREE.BoxGeometry(CARD_W, 0.025, CARD_H));
   const cardEdge = keep(new THREE.MeshLambertMaterial({ color: CREAM }));
-  const cardTop = keep(new THREE.MeshLambertMaterial({ map: cardTex }));
-  const cardMats = [cardEdge, cardEdge, cardTop, cardEdge, cardEdge, cardEdge];
-  const cards: Record<'me' | 'opp', THREE.Mesh[]> = { me: [], opp: [] };
+  const cardTop = keep(new THREE.MeshLambertMaterial({ map: backTex }));
+  const frontMats = new Map<CardCategory, THREE.MeshLambertMaterial>();
+  const frontMat = (cat: CardCategory) => {
+    let m = frontMats.get(cat);
+    if (!m) {
+      m = keep(new THREE.MeshLambertMaterial({ map: keep(texture(cardFront(cat), { crisp: true })) }));
+      frontMats.set(cat, m);
+    }
+    return m;
+  };
+  const backMats = [cardEdge, cardEdge, cardTop, cardEdge, cardEdge, cardEdge];
+  const cards: Record<Side, CardRig[]> = { me: [], opp: [] };
+  const pile: THREE.Mesh[] = [];
+  const flying: Array<{ mesh: THREE.Mesh; flight: CardFlight; side: Side; handDone: boolean }> = [];
+  const leaving: Array<{ mesh: THREE.Mesh; start: number; dir: number }> = [];
 
-  const glassGeo = keep(new THREE.CylinderGeometry(0.23, 0.17, 0.52, 10));
-  const liquidGeo = keep(new THREE.CylinderGeometry(0.2, 0.157, 0.38, 10));
-  const glassMat = keep(new THREE.MeshLambertMaterial({ color: 0xc9e6ff, transparent: true, opacity: 0.5, depthWrite: false }));
-  const amberMat = keep(new THREE.MeshLambertMaterial({ color: AMBER, emissive: 0x3a1c00 }));
-  const limitMat = keep(new THREE.MeshLambertMaterial({ color: 0xff6b5e, emissive: 0x4a0a08 }));
-  const coasterGeo = keep(new THREE.CylinderGeometry(0.34, 0.34, 0.02, 14));
-  const coasterMat = keep(new THREE.MeshLambertMaterial({ color: AMBER }));
+  const fanGeo = keep(new THREE.BoxGeometry(CARD_W, CARD_H, 0.02));
+  const fanMats = [cardEdge, cardEdge, cardEdge, cardEdge, cardTop, cardEdge];
+  const fan: THREE.Mesh[] = [];
 
-  interface GlassRig {
-    group: THREE.Group;
-    liquid: THREE.Mesh;
-    coaster: THREE.Mesh;
-    drunk: boolean;
+  function setCardPose(mesh: THREE.Mesh, p: CardPose) {
+    mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
+    mesh.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
+    mesh.scale.setScalar(p.scale ?? 1);
   }
-  const glasses: Record<'me' | 'opp', GlassRig[]> = { me: [], opp: [] };
-  for (const side of ['me', 'opp'] as const) {
-    glassSpots(side).forEach((p, i) => {
+
+  // ---- glasses: six for each player, all the same drink
+  const glassGeo = keep(new THREE.CylinderGeometry(GLASS.r, GLASS.r * 0.76, GLASS.h, 10));
+  const liquidH = GLASS.h * 0.7;
+  const liquidGeo = keep(new THREE.CylinderGeometry(GLASS.r * 0.9, GLASS.r * 0.72, liquidH, 10));
+  const glassMat = keep(new THREE.MeshLambertMaterial({ color: 0xc9e6ff, transparent: true, opacity: 0.45, depthWrite: false }));
+  const drinkMat = keep(new THREE.MeshLambertMaterial({ color: AMBER, emissive: 0x4a2400 }));
+  const coasterGeo = keep(new THREE.CylinderGeometry(0.4, 0.4, 0.02, 14));
+  const coasterMat = keep(new THREE.MeshLambertMaterial({ color: AMBER }));
+  const glasses: Record<Side, GlassRig[]> = { me: [], opp: [] };
+  for (const side of SIDES) {
+    glassSpots(side).forEach((p) => {
       const group = new THREE.Group();
-      group.position.set(p[0], 0, p[2]);
-      const body = new THREE.Mesh(glassGeo, glassMat);
-      body.position.y = 0.26;
-      const liquid = new THREE.Mesh(liquidGeo, i === GLASS_COUNT - 1 ? limitMat : amberMat);
-      liquid.position.y = 0.2;
+      group.rotation.order = 'YXZ';
+      group.position.set(p[0], p[1], p[2]);
+      if (side === 'opp') group.rotation.y = Math.PI;
+      const glassBody = new THREE.Mesh(glassGeo, glassMat);
+      glassBody.position.y = GLASS.h / 2;
+      glassBody.renderOrder = 2;
+      const liquid = new THREE.Mesh(liquidGeo, drinkMat);
+      liquid.position.y = 0.04 + liquidH / 2;
       const coaster = new THREE.Mesh(coasterGeo, coasterMat);
-      coaster.position.set(p[0], 0.011, p[2]);
-      group.add(liquid, body);
+      coaster.position.set(p[0], p[1] + 0.011, p[2]);
+      group.add(liquid, glassBody);
       scene.add(group, coaster);
       glasses[side].push({ group, liquid, coaster, drunk: false });
     });
   }
 
-  // ---- the opponent, as a cardboard cut-out at the far end, and a plate for each side
+  // ---- the opponent: a cardboard cut-out behind the table, with stars for when they pass out
+  const standeeGroup = new THREE.Group();
+  standeeGroup.position.set(0, STANDEE_Y, STANDEE_Z);
+  standeeGroup.rotation.order = 'YXZ';
+  scene.add(standeeGroup);
   let standee: THREE.Mesh | null = null;
   let standeeFor: number | null = null;
-  const plates: Record<'me' | 'opp', THREE.Mesh | null> = { me: null, opp: null };
-  const plateNames: Record<'me' | 'opp', string> = { me: '', opp: '' };
+  const standeeShadow = flatShadow(3.4);
+  standeeShadow.position.set(0, 0.01, STANDEE_Z + 0.3);
+  scene.add(standeeShadow);
 
   function setStandee(avatar: number) {
     if (standeeFor === avatar) return;
     standeeFor = avatar;
     if (standee) {
-      scene.remove(standee);
+      standeeGroup.remove(standee);
       (standee.material as THREE.MeshBasicMaterial).map?.dispose();
       (standee.material as THREE.Material).dispose();
     }
-    const m = new THREE.MeshBasicMaterial({ map: texture(standeeCanvas(avatar), { crisp: true }), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, color: 0xe0d8e8 });
-    standee = new THREE.Mesh(keep(new THREE.PlaneGeometry(1.9, 1.9)), m);
-    standee.position.set(0, 1.18, -TABLE.halfD - TABLE.rim / 2 + 0.02);
-    scene.add(standee);
+    const m = new THREE.MeshBasicMaterial({ map: texture(standeeCanvas(avatar), { crisp: true }), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, color: 0xe6dcea });
+    standee = new THREE.Mesh(keep(new THREE.PlaneGeometry(STANDEE_SIZE, STANDEE_SIZE)), m);
+    standee.position.y = STANDEE_SIZE / 2;
+    standeeGroup.add(standee);
   }
-  const standBase = new THREE.Mesh(keep(new THREE.BoxGeometry(1.5, 0.14, 0.34)), woodMat);
-  standBase.position.set(0, 0.24, -TABLE.halfD - TABLE.rim / 2 + 0.02);
-  scene.add(standBase);
 
-  function setPlate(side: 'me' | 'opp', name: string) {
-    if (plateNames[side] === name && plates[side]) return;
-    plateNames[side] = name;
-    plates[side]?.removeFromParent();
-    const mat = new THREE.MeshBasicMaterial({ map: texture(labelCanvas(name), { crisp: true }) });
-    const m = new THREE.Mesh(keep(new THREE.PlaneGeometry(1.9, 0.475)), mat);
-    // Tilted back so it reads from where the camera sits.
-    m.rotation.x = -0.9;
-    m.position.set(0, 0.34, side === 'opp' ? -TABLE.halfD - 0.1 : TABLE.halfD + TABLE.rim - 0.1);
-    plates[side] = m;
-    scene.add(m);
+  const starMap = keep(texture(starCanvas(), { crisp: true }));
+  const stars: THREE.Sprite[] = Array.from({ length: 5 }, () => {
+    const s = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: starMap, transparent: true })));
+    s.scale.set(0.34, 0.34, 1);
+    s.visible = false;
+    scene.add(s);
+    return s;
+  });
+
+  // ---- the hands: your two at the bottom, theirs across the table
+  const hands: Record<Side, Record<'main' | 'off', HandCtl>> = {} as never;
+  for (const side of SIDES) {
+    hands[side] = {} as Record<'main' | 'off', HandCtl>;
+    for (const kind of ['main', 'off'] as const) {
+      const rig = createHand(kind, side === 'me' ? 5 : 0.9, keep);
+      const rest = handRest(side, kind);
+      rig.apply(rest);
+      scene.add(rig.group);
+      hands[side][kind] = { rig, side, kind, rest, cur: rest, track: null };
+    }
   }
+
+  // ---- passing out, seen from your own eyes: the edges go dark and the lids close
+  const lidMat = keep(new THREE.MeshBasicMaterial({ map: keep(texture(lidCanvas())), transparent: true, depthTest: false, depthWrite: false }));
+  const vignetteMat = keep(new THREE.MeshBasicMaterial({ map: keep(texture(vignetteCanvas())), transparent: true, depthTest: false, depthWrite: false, opacity: 0 }));
+  const lidGeo = keep(new THREE.PlaneGeometry(2, 1));
+  const lidTop = new THREE.Mesh(lidGeo, lidMat);
+  const lidBottom = new THREE.Mesh(lidGeo, lidMat);
+  lidBottom.rotation.z = Math.PI;
+  const vignette = new THREE.Mesh(keep(new THREE.PlaneGeometry(2, 2)), vignetteMat);
+  for (const m of [lidTop, lidBottom, vignette]) {
+    m.renderOrder = 999;
+    m.frustumCulled = false;
+    m.visible = false;
+  }
+  camera.add(lidTop, lidBottom, vignette);
+  scene.add(camera);
 
   // ---- movement
   const tweens: Tween[] = [];
-  let needsDraw = true;
   let raf = 0;
+  let lastFrame = 0;
   let disposed = false;
-  let lastSnap: TableSnapshot | null = null;
-  let lastRound = -1;
-  let lastTarget = -1;
-  let chipPop = -1000;
+  let onScreen = true;
   const now = () => performance.now();
-
-  function tween(ms: number, run: (u: number) => void, done?: () => void) {
-    if (options.reducedMotion) {
-      run(1);
-      done?.();
-      needsDraw = true;
-      return;
-    }
-    tweens.push({ start: now(), ms, run, done });
-    schedule();
-  }
 
   function schedule() {
     if (raf || disposed) return;
     raf = requestAnimationFrame(frame);
   }
 
-  // Camera sits a little off to one side of straight on, and drifts a touch with the pointer.
+  function tween(ms: number, run: (u: number) => void, done?: () => void) {
+    if (options.reducedMotion) {
+      run(1);
+      done?.();
+      draw();
+      return;
+    }
+    tweens.push({ start: now(), ms, run, done });
+    schedule();
+  }
+
+  function runHand(ctl: HandCtl, dur: number, fn: (ms: number) => HandPose, delay = 0) {
+    if (options.reducedMotion) return;
+    ctl.track = { start: now() + delay, dur, fn, from: ctl.cur };
+    schedule();
+  }
+
+  // The camera sits behind your chair and drifts a touch with the pointer.
   let aimX = 0;
   let aimY = 0;
   let camX = 0;
   let camY = 0;
-  const pointer = (e: PointerEvent) => {
+  let pointerIn = false;
+  const ndc = new THREE.Vector2();
+  const raycaster = new THREE.Raycaster();
+
+  let hover = null as { side: Side; index: number } | null;
+  let pickers: Pickers = {};
+
+  /** The nearest die under the pointer that the player is allowed to pick right now. */
+  function dieAt(): { side: Side; index: number } | null {
+    raycaster.setFromCamera(ndc, camera);
+    const best = { side: 'me' as Side, index: -1, d: Infinity };
+    for (const side of SIDES) {
+      const picker = pickers[side];
+      if (!picker) continue;
+      rigs[side].forEach((rig, index) => {
+        if (!picker.enabled[index]) return;
+        const hit = raycaster.intersectObject(rig.mesh, false)[0];
+        if (hit && hit.distance < best.d) {
+          best.side = side;
+          best.index = index;
+          best.d = hit.distance;
+        }
+      });
+    }
+    return best.index >= 0 ? { side: best.side, index: best.index } : null;
+  }
+
+  const move = (e: PointerEvent) => {
     const r = host.getBoundingClientRect();
     aimX = ((e.clientX - r.left) / r.width - 0.5) * 2;
     aimY = ((e.clientY - r.top) / r.height - 0.5) * 2;
+    ndc.set(aimX, -aimY);
+    pointerIn = true;
+    const h = dieAt();
+    if (h?.side !== hover?.side || h?.index !== hover?.index) {
+      hover = h;
+      host.style.cursor = h ? 'pointer' : '';
+      refreshPicks();
+    }
     if (!options.reducedMotion) schedule();
   };
   const leave = () => {
     aimX = 0;
     aimY = 0;
+    pointerIn = false;
+    if (hover) {
+      hover = null;
+      host.style.cursor = '';
+      refreshPicks();
+    }
     if (!options.reducedMotion) schedule();
   };
-  host.addEventListener('pointermove', pointer);
+  const click = (e: MouseEvent) => {
+    const r = host.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
+    const h = dieAt();
+    if (h) pickers[h.side]?.onPick(h.index);
+  };
+  host.addEventListener('pointermove', move);
   host.addEventListener('pointerleave', leave);
+  host.addEventListener('click', click);
 
-  function placeCamera() {
+  const baseLook = new THREE.Vector3(...CAMERA.look);
+  const basePos = new THREE.Vector3(...CAMERA.pos);
+  function placeCamera(faint: number) {
     const aspect = camera.aspect;
-    const vfov = (camera.fov * Math.PI) / 180;
-    const el = 0.74 + camY * -0.05;
-    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
-    const needW = (TABLE.halfW + TABLE.rim + 0.25) / Math.tan(hfov / 2);
-    const needD = ((TABLE.halfD + TABLE.rim) * Math.sin(el) + 1.2) / Math.tan(vfov / 2);
-    const dist = Math.max(needW, needD);
-    const yaw = camX * 0.12;
-    camera.position.set(Math.sin(yaw) * Math.cos(el) * dist, Math.sin(el) * dist, lookAt.z + Math.cos(yaw) * Math.cos(el) * dist);
-    camera.lookAt(lookAt);
+    let fov = CAMERA.fov;
+    const hfov = 2 * Math.atan(Math.tan((fov * Math.PI) / 360) * aspect);
+    const wanted = (CAMERA.minHFov * Math.PI) / 180;
+    if (hfov < wanted) fov = Math.min(CAMERA.maxFov, ((2 * Math.atan(Math.tan(wanted / 2) / aspect)) * 180) / Math.PI);
+    if (Math.abs(fov - camera.fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    camera.position.set(basePos.x + camX * 0.5, basePos.y - camY * 0.18 - faint * 0.9, basePos.z);
+    camera.lookAt(baseLook.x + camX * 0.25, baseLook.y - faint * 1.1, baseLook.z);
+    camera.rotateZ(faint * 0.1);
+    // Lids, in front of the lens.
+    const on = faint > 0.001;
+    lidTop.visible = lidBottom.visible = vignette.visible = on;
+    if (on) {
+      const h = Math.tan((camera.fov * Math.PI) / 360) * 0.6;
+      const w = h * camera.aspect;
+      const cover = faint * 0.62;
+      lidTop.scale.set(w, h, 1);
+      lidBottom.scale.set(w, h, 1);
+      // Each lid is half a screen tall. At rest it sits just off the edge, and it slides in as you pass out.
+      const y = h * (1 - cover) + h / 2;
+      lidTop.position.set(0, y, -0.6);
+      lidBottom.position.set(0, -y, -0.6);
+      vignette.scale.set(w, h, 1);
+      vignette.position.set(0, 0, -0.6);
+      vignetteMat.opacity = faint;
+    }
   }
 
-  function frame() {
+  // ---- state about what is going on
+  let lastSnap: TableSnapshot | null = null;
+  let lastRound = -1;
+  let lastTarget = -1;
+  let lastFeedId = 0;
+  let lastShotId = 0;
+  let chipPop = -1000;
+  let labels: TableLabels = { myName: '', oppName: '' };
+  let ko: { side: Side; start: number } | null = null;
+  let drink: { side: Side; index: number; start: number } | null = null;
+  const shownLosses: Record<Side, number> = { me: 0, opp: 0 };
+  let origin: { card: CardName; x: number; y: number; t: number } | null = null;
+
+  function frame(stamp: number) {
     raf = 0;
     if (disposed) return;
     const t = now();
     let busy = false;
+    const ambient = !options.reducedMotion && onScreen && !document.hidden;
+    // Idle movement (flames, dust, breathing) is drawn at half speed, so it costs next to nothing.
+    if (ambient && stamp - lastFrame < FRAME_MS - 2 && tweens.length === 0 && !flying.length && !drink) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    lastFrame = stamp;
 
     for (let i = tweens.length - 1; i >= 0; i--) {
       const tw = tweens[i];
@@ -574,20 +665,156 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       } else busy = true;
     }
 
-    for (const side of ['me', 'opp'] as const) {
+    // dice
+    for (const side of SIDES) {
       for (const rig of rigs[side]) {
-        if (!rig.toss) continue;
-        const ms = t - rig.toss.start;
-        const pose = tossPose(rig.toss.toss, ms);
+        const a = rig.anim;
+        if (!a) continue;
+        const ms = t - a.start;
+        busy = true;
+        if (ms < 0) continue;
+        if (a.carry && ms < THROW_RELEASE_MS) {
+          // Scooped up and shaken in the hand.
+          const pos = inPalm(a.carry.side, a.carry.row, a.carry.at, ms);
+          const shake = Math.sin(ms * 0.045) * 0.25 * Math.min(1, ms / 400);
+          const q = rig.rest;
+          placeDie(rig, [pos[0], pos[1], pos[2]], [q[0] + shake, q[1], q[2], q[3]]);
+          rig.mesh.quaternion.normalize();
+          continue;
+        }
+        const since = ms - (a.carry ? THROW_RELEASE_MS : 0);
+        const pose = tossPose(a.toss, since);
         placeDie(rig, pose.pos, pose.quat);
-        if (ms >= TOSS_MS) rig.toss = null;
-        else busy = true;
+        if (since >= TOSS_MS) {
+          rig.anim = null;
+          placeDie(rig, [rig.spot.x, DIE_REST_Y, rig.spot.z], rig.rest);
+        }
       }
     }
 
+    // face-down cards, cards in flight
+    for (const side of SIDES) {
+      for (const c of cards[side]) {
+        if (c.flight) {
+          const f = c.flight;
+          const ms = t - f.start;
+          busy = true;
+          if (ms < 0) continue;
+          setCardPose(c.mesh, placePose(f.from.pos, f.from.yaw, { ...f.to, yaw: f.to.yaw }, Math.min(ms, PLACE_MS)));
+          if (ms >= PLACE_MS) c.flight = null;
+        } else {
+          const p = c.mesh.position;
+          const k = options.reducedMotion ? 1 : 0.22;
+          p.x += (c.goal.x - p.x) * k;
+          p.y += (c.goal.y - p.y) * k;
+          p.z += (c.goal.z - p.z) * k;
+          c.mesh.rotation.set(0, c.mesh.rotation.y + (c.goal.yaw - c.mesh.rotation.y) * k, 0, 'YXZ');
+          if (Math.abs(c.goal.x - p.x) + Math.abs(c.goal.z - p.z) > 0.004) busy = true;
+        }
+      }
+    }
+    for (let i = flying.length - 1; i >= 0; i--) {
+      const fl = flying[i];
+      const ms = t - fl.flight.start;
+      busy = true;
+      if (ms < 0) continue;
+      const p = playPose(fl.flight.from, fl.side, fl.flight.to, Math.min(ms, PLAY_MS));
+      setCardPose(fl.mesh, p);
+      if (ms >= PLAY_MS) {
+        flying.splice(i, 1);
+        pile.push(fl.mesh);
+        while (pile.length > PILE_MAX) {
+          const old = pile.shift();
+          if (old) {
+            scene.remove(old);
+          }
+        }
+      }
+    }
+    for (let i = leaving.length - 1; i >= 0; i--) {
+      const l = leaving[i];
+      const u = Math.min(1, (t - l.start) / 420);
+      l.mesh.position.x += l.dir * 0.12 * (0.4 + u);
+      l.mesh.position.y += 0.02;
+      l.mesh.scale.setScalar(Math.max(0.05, 1 - u * u));
+      busy = true;
+      if (u >= 1) {
+        scene.remove(l.mesh);
+        leaving.splice(i, 1);
+      }
+    }
+
+    // the shot
+    if (drink) {
+      const ms = t - drink.start;
+      const spot = glassSpots(drink.side)[drink.index];
+      const g = glasses[drink.side][drink.index];
+      applyDrink(g, drink.side, spot, Math.min(ms, DRINK_MS));
+      busy = true;
+      if (ms >= DRINK_MS) {
+        g.drunk = true;
+        drink = null;
+      }
+    }
+    let faint = 0;
+    if (ko) {
+      const ms = t - ko.start;
+      if (ko.side === 'opp') {
+        standeeGroup.rotation.x = -fallAngle(ms);
+        standeeShadow.visible = ms < 2500;
+        // Stars circle the spot where the head went down.
+        const show = ms > 2350 && ms < 5200;
+        stars.forEach((s, i) => {
+          s.visible = show;
+          if (!show) return;
+          const a = ms * 0.006 + (i / stars.length) * Math.PI * 2;
+          s.position.set(Math.cos(a) * 0.8, 1.55 + Math.sin(a * 2) * 0.1, STANDEE_Z + 0.2 + Math.sin(a) * 0.35);
+          s.material.opacity = Math.min(1, (5200 - ms) / 700);
+        });
+        if (ms < 5300) busy = true;
+      } else {
+        faint = faintAmount(ms);
+        if (ms < 3600) busy = true;
+      }
+    }
+
+    // hands
+    for (const side of SIDES) {
+      for (const kind of ['main', 'off'] as const) {
+        const ctl = hands[side][kind];
+        let pose: HandPose;
+        if (ctl.track) {
+          const ms = t - ctl.track.start;
+          const run = Math.min(Math.max(ms, 0), ctl.track.dur);
+          const target = ctl.track.fn(run);
+          pose = ms < 0 ? ctl.track.from : lerpPose(ctl.track.from, target, Math.min(1, Math.max(0, ms / 170)));
+          busy = true;
+          if (ms >= ctl.track.dur) ctl.track = null;
+        } else {
+          const s = ambient ? t / 1000 : 0;
+          const k = (side === 'me' ? 0 : 2) + (kind === 'main' ? 0 : 1);
+          pose = {
+            pos: [ctl.rest.pos[0] + Math.sin(s * 0.9 + k) * 0.03, ctl.rest.pos[1] + Math.sin(s * 1.3 + k * 1.7) * 0.025, ctl.rest.pos[2]],
+            yaw: ctl.rest.yaw + Math.sin(s * 0.7 + k) * 0.02,
+            pitch: ctl.rest.pitch,
+            curl: ctl.rest.curl + Math.sin(s * 1.1 + k) * 0.04,
+          };
+        }
+        ctl.cur = pose;
+        ctl.rig.apply(pose);
+      }
+    }
+
+    // the cut-out breathes
+    if (ambient) {
+      const s = t / 1000;
+      standeeGroup.scale.y = 1 + Math.sin(s * 1.6) * 0.008;
+      if (!ko || ko.side !== 'opp') standeeGroup.rotation.z = Math.sin(s * 0.6) * 0.008;
+    }
+
+    // the chip drops in with a small overshoot
     const pop = (t - chipPop) / 450;
     if (pop < 1) {
-      // Drops in from above with a small overshoot.
       const c1 = 1.9;
       const back = 1 + (c1 + 1) * Math.pow(pop - 1, 3) + c1 * Math.pow(pop - 1, 2);
       chip.scale.setScalar(Math.max(0.2, back));
@@ -598,6 +825,10 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       chip.position.y = CHIP_Y;
     }
 
+    // picked and pickable dice pulse a little
+    const pulse = 0.5 + 0.5 * Math.sin(t * 0.006);
+    hintMat.opacity = 0.55 + pulse * 0.45;
+
     const dx = aimX - camX;
     const dy = aimY - camY;
     if (Math.abs(dx) > 0.002 || Math.abs(dy) > 0.002) {
@@ -606,121 +837,402 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       busy = true;
     }
 
-    placeCamera();
+    if (ambient) bar.update(t / 1000);
+    placeCamera(faint);
     renderer.render(scene, camera);
-    needsDraw = false;
-    if (busy) schedule();
+    if (busy || ambient || pointerIn) schedule();
   }
 
   function draw() {
-    needsDraw = true;
+    schedule();
+  }
+
+  // ---- the shot, drawn glass by glass
+  function applyDrink(g: GlassRig, side: Side, spot: Vec3, ms: number) {
+    const p = drinkPose(side, spot, ms);
+    g.group.position.set(p.glass[0], p.glass[1], p.glass[2]);
+    // Tipped towards the drinker, then fallen on its side. Turning the glass round for the far seat makes
+    // "towards the drinker" work out the same way for both.
+    g.group.rotation.set(p.tilt, side === 'opp' ? Math.PI : 0, -p.roll, 'YXZ');
+    const level = Math.max(0.001, p.liquid);
+    g.liquid.scale.y = level;
+    g.liquid.position.y = 0.04 + (liquidH * level) / 2;
+    g.liquid.visible = p.liquid > 0.02;
+  }
+
+  function setGlass(side: Side, index: number, drunk: boolean) {
+    const g = glasses[side][index];
+    const spot = glassSpots(side)[index];
+    g.drunk = drunk;
+    if (drunk) applyDrink(g, side, spot, DRINK_MS);
+    else {
+      g.group.position.set(spot[0], spot[1], spot[2]);
+      g.group.rotation.set(0, side === 'opp' ? Math.PI : 0, 0, 'YXZ');
+      g.liquid.scale.y = 1;
+      g.liquid.position.y = 0.04 + liquidH / 2;
+      g.liquid.visible = true;
+    }
+  }
+
+  function startDrink(side: Side, index: number, elapsed: number | null, eliminated: boolean) {
+    const done = options.reducedMotion || elapsed === null || elapsed >= DRINK_MS;
+    const start = now() - (done ? DRINK_MS + 1 : elapsed);
+    if (eliminated) ko = { side, start };
+    if (done) {
+      setGlass(side, index, true);
+      return;
+    }
+    drink = { side, index, start };
+    glasses[side][index].drunk = false;
+    const spot = glassSpots(side)[index];
+    const ctl = hands[side].main;
+    runHand(ctl, DRINK_MS, (ms) => drinkPose(side, spot, ms).hand);
+    // The track clock starts now, so a shot that is already under way carries on from where it is.
+    if (ctl.track) ctl.track.start = start;
     schedule();
   }
 
   // ---- keeping the scene in step with the game
-  function showDie(rig: DieRig, value: number | null, round: number, index: number, side: 'me' | 'opp', yaw: number) {
+  function showDie(rig: DieRig, value: number | null, round: number, index: number, side: Side, yaw: number) {
     rig.value = value;
-    const mats = dieMaterials(value);
-    rig.mats = mats;
-    rig.mesh.material = mats;
+    rig.mesh.material = dieMaterials(value);
     rig.rest = value === null ? hiddenQuat(round, index, side, yaw) : restQuat(value, yaw);
   }
 
-  function toss(rig: DieRig, side: 'me' | 'opp', index: number, round: number, from: [number, number]) {
-    const seed = seedOf(round, index, side === 'me' ? 5 : 6, rig.value ?? 0);
-    if (options.reducedMotion) {
-      placeDie(rig, [rig.spot.x, DIE_REST_Y, rig.spot.z], rig.rest);
-      return;
-    }
-    rig.toss = { toss: makeToss(from, [rig.spot.x, rig.spot.z], rig.rest, seed), start: now() };
-    schedule();
-  }
-
-  function syncDice(side: 'me' | 'opp', values: Array<number | null>, round: number, fresh: boolean) {
+  function syncDice(side: Side, snap: TableSnapshot, plays: PlayEvent[], newRound: boolean, first: boolean) {
+    const values = snap[side].dice;
     const list = rigs[side];
     while (list.length > values.length) removeDie(list.pop() as DieRig);
-    const spots = diceSpots(values.length, side, round);
+    const spots = diceSpots(values.length, side, snap.round);
+    const cardPlayed = plays.some((p) => p.kind === 'card');
+    const rolledBy = plays.some((p) => p.kind === 'reroll' && p.side === side);
+    const changed: number[] = [];
     values.forEach((value, i) => {
       const isNew = i >= list.length;
       const rig = isNew ? addDie(side) : list[i];
       const spot = spots[i];
-      const changed = isNew || fresh || rig.value !== value;
       rig.spot = { x: spot.x, z: spot.z };
-      if (!changed) {
-        // A new spot (the number of dice changed) moves the die without a toss.
-        if (!rig.toss) placeDie(rig, [spot.x, DIE_REST_Y, spot.z], rig.rest);
+      const differs = isNew || newRound || first || rig.value !== value;
+      if (!differs) {
+        if (!rig.anim) placeDie(rig, [spot.x, DIE_REST_Y, spot.z], rig.rest);
         return;
       }
-      showDie(rig, value, round, i, side, spot.yaw);
-      const handX = spot.x * 0.5;
-      toss(rig, side, i, round, [handX, side === 'me' ? TABLE.halfD + 1.2 : -TABLE.halfD - 1.2]);
+      const wasHidden = rig.value === null || value === null;
+      showDie(rig, value, snap.round, i, side, spot.yaw);
+      changed.push(i);
+      // Peek (or a hidden die coming into view) is a reveal, not a throw: the cube just turns to show itself.
+      const reveal = !isNew && !newRound && !first && wasHidden && !cardPlayed && !rolledBy && side === 'opp';
+      if (reveal) placeDie(rig, [spot.x, DIE_REST_Y, spot.z], rig.rest);
     });
+    if (changed.length === 0) return;
+
+    const seeds = (i: number) => seedOf(snap.round, i, side === 'me' ? 5 : 6, list[i].value ?? 0);
+    // Round starts and free rerolls are thrown by hand. A card effect makes the die hop on its own.
+    const byHand = newRound || first || (side === 'me' ? !cardPlayed : rolledBy);
+    if (options.reducedMotion) {
+      for (const i of changed) {
+        const r = list[i];
+        placeDie(r, [r.spot.x, DIE_REST_Y, r.spot.z], r.rest);
+      }
+      return;
+    }
+    const t0 = now();
+    if (byHand) {
+      const row: [number, number] = [changed.reduce((a, i) => a + list[i].spot.x, 0) / changed.length, spots[changed[0]].z];
+      const from = throwFrom(side, row);
+      for (const i of changed) {
+        const r = list[i];
+        const at: Vec3 = [r.mesh.position.x, Math.max(DIE_REST_Y, r.mesh.position.y), r.mesh.position.z];
+        const f: Vec3 = [from[0] + (i - (list.length - 1) / 2) * 0.1, from[1], from[2]];
+        r.anim = {
+          start: t0,
+          toss: makeToss([f[0], f[2]], [r.spot.x, r.spot.z], r.rest, seeds(i), f[1] - DIE_REST_Y),
+          carry: { side, row, at },
+        };
+      }
+      runHand(hands[side].main, THROW_MS, (ms) => throwHand(side, row, ms));
+    } else {
+      for (const i of changed) {
+        const r = list[i];
+        r.anim = { start: t0, toss: makeToss([r.spot.x, r.spot.z], [r.spot.x, r.spot.z], r.rest, seeds(i)), carry: null };
+      }
+    }
+    schedule();
   }
 
-  function syncCards(side: 'me' | 'opp', count: number) {
+  function refreshPicks() {
+    for (const side of SIDES) {
+      const picker = pickers[side];
+      rigs[side].forEach((rig, i) => {
+        const marks = lastSnap?.[side].marks[i];
+        const mask = marks ? marksMask(marks) : 0;
+        rig.marks.visible = mask !== 0;
+        if (mask !== 0) rig.marks.material = ringMat(mask);
+        const can = !!picker?.enabled[i];
+        const picked = !!picker?.selected.includes(i);
+        const hot = hover?.side === side && hover.index === i;
+        rig.pick.visible = can || picked;
+        rig.pick.material = picked || hot ? pickedMat : hintMat;
+        const wantLift = picked ? 0.16 : hot ? 0.08 : 0;
+        if (rig.lift !== wantLift) {
+          rig.lift = wantLift;
+          if (!rig.anim) placeDie(rig, [rig.spot.x, DIE_REST_Y, rig.spot.z], rig.rest);
+        }
+      });
+    }
+    draw();
+  }
+
+  // ---- cards
+  function newCard(): THREE.Mesh {
+    const m = new THREE.Mesh(cardGeo, backMats.slice());
+    scene.add(m);
+    return m;
+  }
+
+  /** Where the player's own hand is, for a card that has just been played from it. */
+  function handOrigin(side: Side, card: CardName | undefined): CardPose {
+    if (side === 'opp') return { pos: [0.2, 0.9, -2.6], yaw: Math.PI, pitch: -0.6 };
+    if (card && origin && origin.card === card && now() - origin.t < 120000) {
+      const r = host.getBoundingClientRect();
+      const x = ((origin.x - r.left) / Math.max(1, r.width)) * 2 - 1;
+      const y = -(((origin.y - r.top) / Math.max(1, r.height)) * 2 - 1);
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(x, y), camera);
+      const d = ray.ray.direction;
+      if (d.y < -0.05) {
+        const k = (ray.ray.origin.y - 2.0) / -d.y;
+        const hit = ray.ray.origin.clone().addScaledVector(d, k);
+        return { pos: [Math.max(-3.5, Math.min(3.5, hit.x)), 2.0, Math.min(5.2, hit.z)], yaw: 0, pitch: -0.7 };
+      }
+    }
+    return { pos: [0, 2.2, 4.9], yaw: 0, pitch: -0.7 };
+  }
+
+  function say(text: string, category: CardCategory, side: Side) {
+    options.onToast(text, category, side);
+  }
+
+  function launchPlay(side: Side, card: CardName, category: CardCategory, from: CardPose, delay: number, verb: string) {
+    const mesh = newCard();
+    const mats = backMats.slice();
+    mats[3] = frontMat(category);
+    mesh.material = mats;
+    setCardPose(mesh, from);
+    const slot = pileSpot(pile.length + flying.length);
+    const name = side === 'me' ? labels.myName : labels.oppName;
+    say(`${name} ${verb} ${card}`, category, side);
+    if (options.reducedMotion) {
+      setCardPose(mesh, { pos: [slot.x, slot.y, slot.z], yaw: slot.yaw, pitch: -Math.PI });
+      pile.push(mesh);
+      while (pile.length > PILE_MAX) {
+        const old = pile.shift();
+        if (old) scene.remove(old);
+      }
+      return;
+    }
+    const flight: CardFlight = { start: now() + delay, from, kind: 'play', to: slot, side };
+    flying.push({ mesh, flight, side, handDone: false });
+    const cardAt = (ms: number): Vec3 => playPose(from, side, slot, Math.min(ms, PLAY_MS)).pos;
+    runHand(hands[side].off, HOVER_IN_MS + 520, (ms) => carryHand(side, cardAt, HOVER_IN_MS * 0.92, ms), delay);
+    schedule();
+  }
+
+  function syncCards(side: Side, count: number, placed: { me: number; opp: number }) {
     const list = cards[side];
+    // Flipped cards were already taken out of the list when they were played. Any others that are gone
+    // were swept away because the round ended.
+    while (list.length > count) {
+      const c = list.pop() as CardRig;
+      c.flight = null;
+      leaving.push({ mesh: c.mesh, start: now(), dir: side === 'me' ? 1 : -1 });
+      schedule();
+    }
     const spots = cardSpots(count, side);
-    while (list.length > spots.length) list.pop()?.removeFromParent();
     spots.forEach((spot, i) => {
-      let card = list[i];
-      const isNew = !card;
-      if (!card) {
-        card = new THREE.Mesh(cardGeo, cardMats);
-        list.push(card);
-        scene.add(card);
+      let c = list[i];
+      const isNew = !c;
+      if (!c) {
+        c = { mesh: newCard(), flight: null, goal: spot };
+        list.push(c);
       }
-      card.rotation.y = spot.yaw;
-      card.position.x = spot.x;
-      card.position.z = spot.z;
-      if (isNew) {
-        const c = card;
-        tween(260, (u) => (c.position.y = spot.y + (1 - u) * (1 - u) * 0.9));
-      } else card.position.y = spot.y;
-    });
-  }
-
-  function syncGlasses(side: 'me' | 'opp', losses: number) {
-    glasses[side].forEach((g, i) => {
-      const drunk = i < losses;
-      const dir = side === 'me' ? -1 : 1;
-      g.coaster.visible = i === Math.min(losses, GLASS_COUNT - 1) && losses < GLASS_COUNT;
-      if (drunk === g.drunk) return;
-      g.drunk = drunk;
-      if (drunk) {
-        // The glass is knocked back and ends up lying on its side, empty.
-        tween(380, (u) => {
-          g.group.rotation.z = dir * (Math.PI / 2) * u;
-          g.group.position.y = 0.23 * u;
-          g.liquid.visible = u < 0.4;
-        });
+      c.goal = spot;
+      if (!isNew) return;
+      const mesh = c.mesh;
+      if (options.reducedMotion || lastSnap === null) {
+        mesh.position.set(spot.x, spot.y, spot.z);
+        mesh.rotation.set(0, spot.yaw, 0, 'YXZ');
+      } else if (placed[side] > 0) {
+        // Set face down just now: it flies in from the hand it came out of.
+        placed[side]--;
+        const from = handOrigin(side, side === 'me' ? origin?.card : undefined);
+        c.flight = { start: now(), from, kind: 'place', to: spot, side };
+        setCardPose(mesh, from);
+        const cardAt = (ms: number): Vec3 => placePose(from.pos, from.yaw, spot, Math.min(ms, PLACE_MS)).pos;
+        runHand(hands[side].off, PLACE_MS + 450, (ms) => carryHand(side, cardAt, PLACE_MS * 0.9, ms));
       } else {
-        g.group.rotation.z = 0;
-        g.group.position.y = 0;
-        g.liquid.visible = true;
+        // It just appeared (a card drawn into the table some other way): drop it in.
+        mesh.position.set(spot.x, spot.y + 0.9, spot.z);
+        mesh.rotation.set(0, spot.yaw, 0, 'YXZ');
+        tween(260, (u) => (mesh.position.y = spot.y + (1 - u) * (1 - u) * 0.9));
       }
     });
   }
 
-  function update(snap: TableSnapshot, labels: TableLabels) {
+  function update(input: TableInput) {
+    const { snap, events } = input;
+    labels = input.labels;
+    const first = lastSnap === null;
     const newRound = snap.round !== lastRound;
-    const firstDraw = lastSnap === null;
-    syncDice('opp', snap.opp.dice, snap.round, newRound);
-    syncDice('me', snap.me.dice, snap.round, newRound);
-    syncCards('me', snap.me.faceDown);
-    syncCards('opp', snap.opp.faceDown);
-    syncGlasses('me', snap.me.losses);
-    syncGlasses('opp', snap.opp.losses);
+
+    // A fresh match: put everything back, as it was at the start.
+    if (!first && snap.me.losses === 0 && snap.opp.losses === 0 && (shownLosses.me > 0 || shownLosses.opp > 0 || ko)) resetMatch();
+
+    setStandee(labels.oppAvatar ?? 3);
+    const mine = avatarColors(labels.myAvatar ?? 1);
+    const theirs = avatarColors(labels.oppAvatar ?? 3);
+    hands.me.main.rig.setColors(mine.skin, mine.shirt);
+    hands.me.off.rig.setColors(mine.skin, mine.shirt);
+    hands.opp.main.rig.setColors(theirs.skin, theirs.shirt);
+    hands.opp.off.rig.setColors(theirs.skin, theirs.shirt);
+
+    // What just happened on the table. The feed counts up, so anything above the last id seen is new.
+    const newest = events.plays.length ? events.plays[events.plays.length - 1].id : 0;
+    if (newest < lastFeedId) lastFeedId = 0;
+    const fresh = first ? [] : events.plays.filter((p) => p.id > lastFeedId);
+    lastFeedId = Math.max(lastFeedId, newest);
+    if (newRound && !first) clearPile();
+
+    syncDice('opp', snap, fresh, newRound, first);
+    syncDice('me', snap, fresh, newRound, first);
+
+    // Cards that were played first (flipped face-down ones leave their place), then those set down.
+    playCards(snap, fresh);
+    const placed = { me: 0, opp: 0 };
+    for (const p of fresh) if (p.kind === 'faceDown') placed[p.side]++;
+    syncCards('me', snap.me.faceDown, placed);
+    syncCards('opp', snap.opp.faceDown, placed);
+    syncFan(snap.opp.hand);
+
+    syncGlasses(snap, events);
+
     if (snap.target !== lastTarget) {
       chipTex.image = chipCanvas(snap.target);
       chipTex.needsUpdate = true;
       lastTarget = snap.target;
-      chipPop = options.reducedMotion || firstDraw ? -1000 : now();
+      chipPop = options.reducedMotion || first ? -1000 : now();
     }
-    setStandee(labels.oppAvatar ?? 3);
-    setPlate('me', labels.myName);
+
+    pickers = input.pickers;
     lastRound = snap.round;
     lastSnap = snap;
-    draw();
+    refreshPicks();
+  }
+
+  /**
+   * Cards that were just played. One that was lying face down picks itself up from where it lay and flips,
+   * and one played from hand flies in from the hand. Either way it shows its face, then lands on the pile.
+   */
+  function playCards(snap: TableSnapshot, plays: PlayEvent[]) {
+    const avail: Record<Side, number> = { me: Math.max(0, cards.me.length - snap.me.faceDown), opp: Math.max(0, cards.opp.length - snap.opp.faceDown) };
+    let stagger = 0;
+    const fromTable = (side: Side, card: CardName, category: CardCategory, verb: string, wait: number): boolean => {
+      if (options.reducedMotion || avail[side] <= 0) return false;
+      const rig = cards[side].pop();
+      if (!rig) return false;
+      avail[side]--;
+      const from: CardPose = { pos: [rig.mesh.position.x, rig.mesh.position.y, rig.mesh.position.z], yaw: rig.mesh.rotation.y, pitch: 0 };
+      const mats = backMats.slice();
+      mats[3] = frontMat(category);
+      rig.mesh.material = mats;
+      const slot = pileSpot(pile.length + flying.length);
+      flying.push({ mesh: rig.mesh, flight: { start: now() + wait, from, kind: 'play', to: slot, side }, side, handDone: false });
+      say(`${side === 'me' ? labels.myName : labels.oppName} ${verb} ${card}`, category, side);
+      const cardAt = (ms: number): Vec3 => playPose(from, side, slot, Math.min(ms, PLAY_MS)).pos;
+      runHand(hands[side].off, HOVER_IN_MS + 520, (ms) => carryHand(side, cardAt, HOVER_IN_MS * 0.92, ms), wait);
+      schedule();
+      return true;
+    };
+    for (const p of plays) {
+      if (p.kind !== 'card' || !p.card || !p.category) continue;
+      // The defense that answered it was lying face down, so it comes from the table.
+      if (p.answer) {
+        const answerSide = other(p.side);
+        if (!fromTable(answerSide, p.answer.card, p.answer.category, 'flipped', stagger + 500)) {
+          launchPlay(answerSide, p.answer.card, p.answer.category, handOrigin(answerSide, p.answer.card), stagger + 500, 'flipped');
+        }
+      }
+      if (!fromTable(p.side, p.card, p.category, 'played', stagger)) {
+        launchPlay(p.side, p.card, p.category, handOrigin(p.side, p.card), stagger, 'played');
+      }
+      stagger += 900;
+    }
+  }
+
+  function clearPile() {
+    for (const m of pile.splice(0)) leaving.push({ mesh: m, start: now(), dir: 1 });
+    schedule();
+  }
+
+  function syncFan(count: number) {
+    const n = Math.min(count, 9);
+    while (fan.length > n) {
+      const c = fan.pop() as THREE.Mesh;
+      scene.remove(c);
+    }
+    while (fan.length < n) {
+      const c = new THREE.Mesh(fanGeo, fanMats);
+      scene.add(c);
+      fan.push(c);
+    }
+    const spread = Math.min(0.2, 1.1 / Math.max(1, n));
+    fan.forEach((c, i) => {
+      const a = (i - (n - 1) / 2) * spread;
+      c.position.set(0.2 + Math.sin(a) * 1.1, 0.4 + Math.cos(a) * 0.36 + i * 0.001, -2.62 - i * 0.012);
+      c.rotation.set(-0.28, 0, -a);
+      c.scale.setScalar(0.78);
+    });
+  }
+
+  function syncGlasses(snap: TableSnapshot, events: TableEvents) {
+    const shot = events.shot;
+    for (const side of SIDES) {
+      const losses = snap[side].losses;
+      const list = glasses[side];
+      const isNewShot = !!shot && shot.id !== lastShotId && shot.side === side && losses > shownLosses[side];
+      const lastIndex = Math.min(GLASS_COUNT - 1, Math.max(0, losses - 1));
+      list.forEach((g, i) => {
+        const wantDrunk = i < losses;
+        const animating = drink?.side === side && drink.index === i;
+        if (animating) return;
+        if (isNewShot && i === lastIndex) return;
+        if (g.drunk !== wantDrunk || (!wantDrunk && !g.drunk && g.group.rotation.z !== 0)) setGlass(side, i, wantDrunk);
+        g.coaster.visible = i === Math.min(losses, GLASS_COUNT - 1) && losses < GLASS_COUNT;
+      });
+      if (isNewShot && shot) {
+        startDrink(side, lastIndex, shot.elapsed, shot.eliminated);
+        list.forEach((g, i) => (g.coaster.visible = i === Math.min(losses, GLASS_COUNT - 1) && losses < GLASS_COUNT));
+      }
+      shownLosses[side] = losses;
+    }
+    if (shot) lastShotId = shot.id;
+    // The very first look at a match that is already over: the loser is already down.
+    if (!ko && shot?.eliminated && (shot.elapsed === null || options.reducedMotion)) {
+      ko = { side: shot.side, start: now() - DRINK_MS - 1 };
+    }
+  }
+
+  function resetMatch() {
+    ko = null;
+    drink = null;
+    standeeGroup.rotation.x = 0;
+    standeeShadow.visible = true;
+    stars.forEach((s) => (s.visible = false));
+    glasses.me.forEach((_, i) => setGlass('me', i, false));
+    glasses.opp.forEach((_, i) => setGlass('opp', i, false));
+    shownLosses.me = 0;
+    shownLosses.opp = 0;
+    clearPile();
   }
 
   function resize() {
@@ -742,18 +1254,40 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   };
   host.addEventListener('webglcontextlost', lost);
 
+  // Nothing is drawn while the table is scrolled out of sight or the tab is in the background.
+  const seen =
+    typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver((entries) => {
+          onScreen = entries.some((e) => e.isIntersecting);
+          if (onScreen) draw();
+        });
+  seen?.observe(host);
+  const visible = () => {
+    if (!document.hidden) draw();
+  };
+  document.addEventListener('visibilitychange', visible);
+
   resize();
 
   return {
     update,
+    noteCardOrigin(card, x, y) {
+      origin = { card, x, y, t: now() };
+    },
     resize,
     dispose() {
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
-      host.removeEventListener('pointermove', pointer);
+      seen?.disconnect();
+      document.removeEventListener('visibilitychange', visible);
+      host.removeEventListener('pointermove', move);
       host.removeEventListener('pointerleave', leave);
+      host.removeEventListener('click', click);
       host.removeEventListener('webglcontextlost', lost);
-      for (const side of ['me', 'opp'] as const) rigs[side].forEach((r) => (r.shadow.material as THREE.Material).dispose());
+      host.style.cursor = '';
+      for (const side of SIDES) rigs[side].forEach((r) => (r.shadow.material as THREE.Material).dispose());
+      shadowMat.dispose();
       for (const d of disposables) d.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
