@@ -1,15 +1,16 @@
 /**
  * The hands. Each is a blocky mitt built from boxes with an ink outline: a palm, four fingers of two
- * joints each, a two-joint thumb, a cuff and a long sleeve that reaches off the edge of the picture.
- * They are our own simple shapes, bent by one number (how closed the fist is), and they take their
- * skin and sleeve colours from the player's avatar.
+ * joints each, a two-joint thumb and a cuff, with a sleeve that stretches from the cuff to the shoulder,
+ * so the arm always joins the body however far the hand reaches. They are our own simple shapes, bent by
+ * one number (how closed the fist is), and they take their skin and sleeve colours from the player's avatar.
  */
 import * as THREE from 'three';
-import type { HandKind, HandPose } from './layout';
+import { HAND_FLOOR, TABLE, type HandKind, type HandPose, type Vec3 } from './layout';
 
 export interface HandRig {
   group: THREE.Group;
-  apply(pose: HandPose): void;
+  /** Poses the hand, and stretches the sleeve from its wrist to `shoulder` (world space). */
+  apply(pose: HandPose, shoulder: Vec3): void;
   setColors(skin: string, sleeve: string): void;
 }
 
@@ -25,7 +26,7 @@ interface Finger {
 }
 
 /** Builds a hand that points along -z. `kind` only decides which side the thumb is on. */
-export function createHand(kind: HandKind, armLength: number, keep: Keep): HandRig {
+export function createHand(kind: HandKind, keep: Keep): HandRig {
   const skin = keep(new THREE.MeshLambertMaterial({ color: 0xf1c8a0, emissive: 0x2a1408 }));
   const sleeve = keep(new THREE.MeshLambertMaterial({ color: 0xe8456b }));
   const cuff = keep(new THREE.MeshLambertMaterial({ color: 0xf6ecd2 }));
@@ -45,8 +46,10 @@ export function createHand(kind: HandKind, armLength: number, keep: Keep): HandR
     return m;
   };
 
+  const outer = new THREE.Group();
   const root = new THREE.Group();
   root.rotation.order = 'YXZ';
+  outer.add(root);
   const hand = new THREE.Group();
   // A little bigger than life, so the fingers read in a small picture.
   hand.scale.setScalar(1.3);
@@ -62,9 +65,15 @@ export function createHand(kind: HandKind, armLength: number, keep: Keep): HandR
   const cuffBand = part(0.56, 0.32, 0.16, cuff);
   cuffBand.position.set(0, -0.02, 0.28);
   hand.add(cuffBand);
-  const arm = part(0.46, 0.3, armLength, sleeve);
-  arm.position.set(0, -0.03, 0.36 + armLength / 2);
-  hand.add(arm);
+  // The sleeve is not part of the hand: it is a box of length 1 that is stretched from the wrist to the shoulder.
+  // Nearly square, so it looks right however the hand is turned about the arm.
+  const wristPoint = new THREE.Object3D();
+  wristPoint.position.set(0, -0.03, 0.3);
+  hand.add(wristPoint);
+  const arm = part(0.39, 0.39, 1, sleeve);
+  outer.add(arm);
+  const wrist3 = new THREE.Vector3();
+  const shoulder3 = new THREE.Vector3();
 
   // Fingers: index to little finger, left to right as seen from above.
   const lengths: Array<[number, number, number]> = [
@@ -108,9 +117,11 @@ export function createHand(kind: HandKind, armLength: number, keep: Keep): HandR
   hand.add(thumbBase);
 
   return {
-    group: root,
-    apply(pose) {
-      root.position.set(pose.pos[0], pose.pos[1], pose.pos[2]);
+    group: outer,
+    apply(pose, shoulder) {
+      // Over the table (cloth and rim) a hand never goes below the floor, so it cannot sink into the wood.
+      const over = Math.abs(pose.pos[0]) < TABLE.halfW + TABLE.rim && Math.abs(pose.pos[2]) < TABLE.halfD + TABLE.rim;
+      root.position.set(pose.pos[0], over ? Math.max(HAND_FLOOR, pose.pos[1]) : pose.pos[1], pose.pos[2]);
       root.rotation.y = pose.yaw;
       root.rotation.x = pose.pitch;
       root.rotation.z = pose.roll ?? 0;
@@ -123,6 +134,18 @@ export function createHand(kind: HandKind, armLength: number, keep: Keep): HandR
       thumbBase.rotation.y = -side * (0.6 - c * 0.9);
       thumbBase.rotation.x = -c * 0.35;
       thumbTip.rotation.x = -c * 0.7;
+
+      // The sleeve runs from the wrist to the shoulder.
+      root.updateMatrixWorld(true);
+      wristPoint.getWorldPosition(wrist3);
+      shoulder3.set(shoulder[0], shoulder[1], shoulder[2]);
+      const length = wrist3.distanceTo(shoulder3);
+      arm.visible = length > 0.05;
+      if (arm.visible) {
+        arm.position.copy(wrist3).lerp(shoulder3, 0.5);
+        arm.scale.set(1, 1, length);
+        arm.lookAt(shoulder3);
+      }
     },
     setColors(skinColor, sleeveColor) {
       skin.color.set(skinColor);

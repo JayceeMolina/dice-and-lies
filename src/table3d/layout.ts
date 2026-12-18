@@ -151,10 +151,10 @@ export const GLASS = { r: 0.29, h: 0.66, scale: 1 } as const;
 
 /** Row of dice, glasses and face-down cards for each side. */
 const DICE_Z = 1.0;
-const GLASS_Z = 1.95;
 const CARD_Z = 1.4;
-const GLASS_PITCH = 0.68;
-const FAR_PITCH = 0.6;
+const GLASS_PITCH = 0.6;
+/** The outermost glass, measured from the middle. Further out would fall off the edge of a phone's picture. */
+const GLASS_X0 = 3.5;
 
 export interface Spot {
   x: number;
@@ -193,25 +193,23 @@ export function diceSpots(count: number, side: 'me' | 'opp', round: number): Spo
 export const RIM_TOP = 0.26;
 
 /**
- * Where the six glasses of one side stand. Yours line up on the cloth in front of you. Your opponent's
- * stand on the far rim, in the left corner (their right hand), so their dice never hide them from where you sit.
+ * Where the six glasses of one side stand: on the rim of the table, at the right hand of whoever is
+ * drinking. That is the right of the picture for you and the left of the picture for your opponent, the
+ * same spot turned half way round, so each player's drinks are out of the way of their dice and hands.
+ * The first shot is the glass nearest the middle, and the row works its way out to the edge.
  */
 export function glassSpots(side: 'me' | 'opp'): Vec3[] {
-  if (side === 'me') {
-    const x0 = (-(GLASS_COUNT - 1) / 2) * GLASS_PITCH;
-    return Array.from({ length: GLASS_COUNT }, (_, i) => [x0 + i * GLASS_PITCH, 0, GLASS_Z]);
-  }
-  // The first shot is the glass nearest the corner; the line closes in on the opponent as they lose.
-  const z = -(TABLE.halfD + TABLE.rim / 2);
-  return Array.from({ length: GLASS_COUNT }, (_, i) => [-(TABLE.halfW - 0.1 - i * FAR_PITCH), RIM_TOP, z]);
+  const z = TABLE.halfD + TABLE.rim / 2;
+  const mine = Array.from({ length: GLASS_COUNT }, (_, i): Vec3 => [GLASS_X0 - (GLASS_COUNT - 1 - i) * GLASS_PITCH, RIM_TOP, z]);
+  return side === 'me' ? mine : mine.map((g) => across('opp', g));
 }
 
-/** Where face-down cards lie, fanned out, for one side. */
+/** Where face-down cards lie, fanned out, for one side. Both sides keep them on the left of the picture. */
 export function cardSpots(count: number, side: 'me' | 'opp'): Array<Spot & { y: number }> {
   const z = side === 'me' ? CARD_Z : -CARD_Z;
   const n = Math.min(count, 8);
   const pitch = n > 1 ? Math.min(0.42, 2.0 / (n - 1)) : 0;
-  const mid = side === 'me' ? 3.15 : -3.15;
+  const mid = -3.15;
   const dir = side === 'me' ? 1 : -1;
   return Array.from({ length: n }, (_, i) => ({
     x: mid + dir * (i - (n - 1) / 2) * pitch,
@@ -222,7 +220,7 @@ export function cardSpots(count: number, side: 'me' | 'opp'): Array<Spot & { y: 
 }
 
 /** Played cards end up here, face up, one on top of the other. Cleared when a round starts. */
-export const PILE: Vec3 = [3.55, 0, 0.1];
+export const PILE: Vec3 = [-3.1, 0, 0];
 export const PILE_MAX = 10;
 export const pileSpot = (n: number): Spot & { y: number } => ({
   x: PILE[0] + (((n * 37) % 7) - 3) * 0.02,
@@ -388,12 +386,27 @@ export function seatPose(side: 'me' | 'opp', p: HandPose): HandPose {
   return side === 'me' ? p : { pos: across('opp', p.pos), yaw: p.yaw + Math.PI, pitch: p.pitch, curl: p.curl, roll: p.roll };
 }
 
-/** Where a hand rests when it has nothing to do. For `main` that is the right hand of whoever sits there. */
+/**
+ * Where a hand rests when it has nothing to do: at the edge of the table, behind the dice, with the wrist on
+ * the rim. Both sit on the left half, so the right is free for the drinks. For `main` that is the right hand of whoever sits there, beside their drinks.
+ */
 export function handRest(side: 'me' | 'opp', hand: HandKind): HandPose {
-  const x = hand === 'main' ? 2.6 : -2.6;
-  const p: HandPose = { pos: [x, 0.3, 2.3], yaw: hand === 'main' ? 0.3 : -0.3, pitch: -0.1, curl: 0.35 };
+  const p: HandPose = hand === 'main'
+    ? { pos: [-0.7, 0.55, 2.8], yaw: 0.12, pitch: -0.08, curl: 0.25 }
+    : { pos: [-2.5, 0.55, 2.8], yaw: -0.12, pitch: -0.08, curl: 0.25 };
   return seatPose(side, p);
 }
+
+/**
+ * Where an arm joins its body. Yours come from behind your own chair, out of the picture. The opponent's are
+ * in the cut-out's own space (its feet at the origin, x to the right, y up, z towards you), so they move with
+ * it when it falls over.
+ */
+export const SHOULDER_ME: Record<HandKind, Vec3> = { main: [1.1, 1.7, 8.8], off: [-2.0, 1.7, 8.8] };
+export const SHOULDER_OPP: Record<HandKind, Vec3> = { main: [-0.95, 0.66, 0.1], off: [0.95, 0.66, 0.1] };
+
+/** The lowest a hand goes over the table, so it never sinks into the cloth or the rim. */
+export const HAND_FLOOR = 0.3;
 
 interface Key {
   t: number;
@@ -566,7 +579,7 @@ export const mouthSpot = (side: 'me' | 'opp', glass: Vec3): Vec3 => (side === 'm
 /** The hand holds the glass from the side, palm to it, thumb on top, with the arm coming up from below. */
 const GRIP_ROLL = -Math.PI / 2;
 const gripAt = (g: Vec3, tilt: number): Vec3 => {
-  const mid = GLASS.h * 0.42;
+  const mid = GLASS.h * 0.6;
   return [g[0] + 0.62, g[1] + Math.cos(tilt) * mid - 0.05, g[2] + Math.sin(tilt) * mid + 0.55];
 };
 const gripPitch = (tilt: number) => 0.12 + tilt * 0.7;

@@ -361,6 +361,17 @@ export function coneCanvas(): HTMLCanvasElement {
   return c;
 }
 
+/** The narrowing piece above a beam: as bright as the top of the beam where they meet, then fading to nothing. */
+export function coneTopCanvas(): HTMLCanvasElement {
+  const [c, g] = canvas(16, 64);
+  for (let y = 0; y < 64; y++) {
+    const a = 0.5 * (y / 64) ** 1.4;
+    g.fillStyle = `rgba(255,214,150,${a.toFixed(3)})`;
+    g.fillRect(0, y, 16, 1);
+  }
+  return c;
+}
+
 /** A small flame for the candle. */
 export function flameCanvas(): HTMLCanvasElement {
   const [c, g] = canvas(8, 12);

@@ -177,8 +177,8 @@ export class Match {
       const pl = s.players[p];
       pl.dice = Array.from({ length: cfg.dice }, () => this.rng.int(1, DIE_SIDES));
       pl.visibleDie = this.rng.int(0, cfg.dice - 1);
-      // An unused Peek is never lost: it comes back into your hand next round.
-      const keep = [...pl.hand, ...pl.faceDown.map((f) => f.card)].filter((c) => c.name === 'Peek');
+      // A once-per-match card (Peek, Fate Swap) is never lost unused: it comes back into your hand next round.
+      const keep = [...pl.hand, ...pl.faceDown.map((f) => f.card)].filter((c) => CARD_DEFS[c.name].oncePerMatch);
       pl.hand = keep;
       pl.faceDown = [];
       pl.lockedAll = Array(cfg.dice).fill(false);

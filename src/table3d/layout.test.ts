@@ -8,6 +8,7 @@ import {
   FACE_VALUES,
   GLASS,
   GLASS_COUNT,
+  HAND_FLOOR,
   HOVER_IN_MS,
   HOVER_OUT_MS,
   HOVER_SCALE,
@@ -15,10 +16,13 @@ import {
   PLACE_MS,
   PLAY_MS,
   RIM_TOP,
+  SHOULDER_ME,
+  SHOULDER_OPP,
   TABLE,
   THROW_MS,
   THROW_RELEASE_MS,
   TOSS_MS,
+  across,
   cardSpots,
   carryHand,
   diceSpots,
@@ -139,7 +143,7 @@ const finite = (v: number[]) => v.every((n) => Number.isFinite(n));
 const poseFinite = (p: HandPose) => finite(p.pos) && finite([p.yaw, p.pitch, p.curl, p.roll ?? 0]);
 
 describe('glasses', () => {
-  it('stand clear of each other, and your opponent\'s stand on the far rim where their dice cannot hide them', () => {
+  it('stand clear of each other, on the rim at each player\'s right hand, and well inside the picture', () => {
     for (const side of SIDES) {
       const spots = glassSpots(side);
       for (let i = 0; i < spots.length; i++) {
@@ -147,14 +151,62 @@ describe('glasses', () => {
           expect(Math.hypot(spots[i][0] - spots[j][0], spots[i][2] - spots[j][2])).toBeGreaterThan(GLASS.r * 2);
         }
       }
+      for (const g of spots) {
+        expect(g[1]).toBe(RIM_TOP);
+        expect(Math.abs(g[2])).toBeGreaterThan(TABLE.halfD);
+        expect(Math.abs(g[0])).toBeLessThan(TABLE.halfW);
+        // Nothing stands in the middle, where it would be in the way.
+        expect(Math.abs(g[0])).toBeGreaterThanOrEqual(0.5);
+      }
     }
-    for (const g of glassSpots('opp')) {
-      expect(g[1]).toBe(RIM_TOP);
-      expect(g[2]).toBeLessThan(-TABLE.halfD);
+    // Yours are on the right of the picture and nearest you. Theirs are the same spots turned half way round.
+    for (const g of glassSpots('me')) expect(g[0] > 0 && g[2] > 0).toBe(true);
+    glassSpots('opp').forEach((g, i) => close(g, across('opp', glassSpots('me')[i])));
+    for (const g of glassSpots('opp')) expect(g[0] < 0 && g[2] < 0).toBe(true);
+  });
+
+  it('the first shot is the glass nearest the middle and the row works its way out as the match goes on', () => {
+    for (const side of SIDES) {
+      const xs = glassSpots(side).map((g) => Math.abs(g[0]));
+      for (let i = 1; i < xs.length; i++) expect(xs[i]).toBeGreaterThan(xs[i - 1]);
     }
-    for (const g of glassSpots('me')) {
-      expect(g[1]).toBe(0);
-      expect(g[2]).toBeGreaterThan(0);
+  });
+});
+
+describe('hands and arms', () => {
+  it('rest at the edge of their own side, behind the dice and clear of the glasses', () => {
+    for (const side of SIDES) {
+      const sign = side === 'me' ? 1 : -1;
+      for (const kind of ['main', 'off'] as const) {
+        const r = handRest(side, kind);
+        expect(Math.sign(r.pos[2])).toBe(sign);
+        expect(Math.abs(r.pos[2])).toBeGreaterThan(TABLE.halfD + TABLE.rim - 0.1);
+        expect(r.pos[1]).toBeGreaterThanOrEqual(HAND_FLOOR);
+        for (const g of glassSpots(side)) expect(Math.hypot(r.pos[0] - g[0], r.pos[2] - g[2])).toBeGreaterThan(GLASS.r + 0.3);
+      }
+    }
+    // The main hand is the right hand, so it is to the right of the left hand as its owner sees it.
+    expect(handRest('me', 'main').pos[0]).toBeGreaterThan(handRest('me', 'off').pos[0]);
+    expect(handRest('opp', 'main').pos[0]).toBeLessThan(handRest('opp', 'off').pos[0]);
+  });
+
+  it('every arm can reach its hand over the rim without going through the table', () => {
+    // A straight sleeve from the wrist to the shoulder must stay above the rim wherever the hand is.
+    const clearOfRim = (wrist: Vec3, shoulder: Vec3) => {
+      for (let t = 0; t <= 1; t += 0.02) {
+        const x = wrist[0] + (shoulder[0] - wrist[0]) * t;
+        const y = wrist[1] + (shoulder[1] - wrist[1]) * t;
+        const z = wrist[2] + (shoulder[2] - wrist[2]) * t;
+        const onRim = Math.abs(x) < TABLE.halfW + TABLE.rim && Math.abs(z) > TABLE.halfD - 0.2 && Math.abs(z) < TABLE.halfD + TABLE.rim + 0.1;
+        // The sleeve is about 0.4 thick, so its underside is 0.2 below its middle.
+        if (onRim) expect(y - 0.2).toBeGreaterThan(RIM_TOP - 0.02);
+      }
+    };
+    for (const kind of ['main', 'off'] as const) {
+      clearOfRim(handRest('me', kind).pos, SHOULDER_ME[kind]);
+      // The cut-out stands at z -3.25 with its feet at y 0.22.
+      const s = SHOULDER_OPP[kind];
+      clearOfRim(handRest('opp', kind).pos, [s[0], s[1] + 0.22, s[2] - 3.25]);
     }
   });
 });

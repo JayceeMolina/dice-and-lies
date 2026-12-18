@@ -745,20 +745,33 @@ describe('prediction cards', () => {
     expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: again, params: { target: 1 } }))).toMatch(/already know/i);
   });
 
-  it('a player is dealt Peek at most once per match', () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      const m = new Match({ seed });
-      const ids: [Set<number>, Set<number>] = [new Set(), new Set()];
-      for (let round = 1; round <= 8; round++) {
-        for (const p of [0, 1] as const) {
-          for (const c of m.state.players[p].hand) if (c.name === 'Peek') ids[p].add(c.id);
+  it('a player is dealt Peek and Fate Swap at most once per match', () => {
+    for (const name of ['Peek', 'Fate Swap'] as const) {
+      for (let seed = 1; seed <= 40; seed++) {
+        const m = new Match({ seed });
+        const ids: [Set<number>, Set<number>] = [new Set(), new Set()];
+        for (let round = 1; round <= 8; round++) {
+          for (const p of [0, 1] as const) {
+            for (const c of m.state.players[p].hand) if (c.name === name) ids[p].add(c.id);
+          }
+          m.state.phase = 'betweenRounds';
+          if (round < 8) must(m.dispatch({ type: 'nextRound' }));
         }
-        m.state.phase = 'betweenRounds';
-        if (round < 8) must(m.dispatch({ type: 'nextRound' }));
+        expect(ids[0].size, `${name} seed ${seed}`).toBeLessThanOrEqual(1);
+        expect(ids[1].size, `${name} seed ${seed}`).toBeLessThanOrEqual(1);
       }
-      expect(ids[0].size).toBeLessThanOrEqual(1);
-      expect(ids[1].size).toBeLessThanOrEqual(1);
     }
+  });
+
+  it('an unused Fate Swap, in hand or face down, comes back next round and is not dealt again', () => {
+    const m = new Match({ seed: 3 });
+    const inHand = give(m, 0, 'Fate Swap');
+    m.state.players[1].faceDown.push({ card: { id: m.state.nextCardId++, name: 'Fate Swap' }, linkedDie: null });
+    m.state.phase = 'betweenRounds';
+    must(m.dispatch({ type: 'nextRound' }));
+    expect(m.state.players[0].hand.some((c) => c.id === inHand)).toBe(true);
+    expect(m.state.players[1].hand.filter((c) => c.name === 'Fate Swap')).toHaveLength(1);
+    expect(m.state.players[1].faceDown).toHaveLength(0);
   });
 
   it('Double Agent draws a card on a correct category and only works once', () => {

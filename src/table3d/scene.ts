@@ -39,6 +39,8 @@ import {
   fallAngle,
   glassSpots,
   handRest,
+  SHOULDER_ME,
+  SHOULDER_OPP,
   hiddenQuat,
   inPalm,
   makeToss,
@@ -284,8 +286,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   const CHIP_R = 0.78;
   const CHIP_TILT = 0.62;
   const CHIP_Y = CHIP_R * Math.sin(CHIP_TILT) + 0.1;
-  const CHIP_X = -3.55;
-  const CHIP_Z = 0.85;
+  const CHIP_X = 3.6;
+  const CHIP_Z = -0.15;
   const chip = new THREE.Group();
   const chipDisc = new THREE.Group();
   chipDisc.add(new THREE.Mesh(keep(new THREE.CylinderGeometry(CHIP_R, CHIP_R, 0.16, 28)), chipSide));
@@ -469,14 +471,25 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     return s;
   });
 
+  /** Where the arm of one hand joins the body, in world space. The opponent's shoulders are on the cut-out. */
+  const shoulderTmp = new THREE.Vector3();
+  function shoulderOf(side: Side, kind: 'main' | 'off'): Vec3 {
+    if (side === 'me') return SHOULDER_ME[kind];
+    const v = SHOULDER_OPP[kind];
+    standeeGroup.updateMatrixWorld(true);
+    shoulderTmp.set(v[0], v[1], v[2]);
+    standeeGroup.localToWorld(shoulderTmp);
+    return [shoulderTmp.x, shoulderTmp.y, shoulderTmp.z];
+  }
+
   // ---- the hands: your two at the bottom, theirs across the table
   const hands: Record<Side, Record<'main' | 'off', HandCtl>> = {} as never;
   for (const side of SIDES) {
     hands[side] = {} as Record<'main' | 'off', HandCtl>;
     for (const kind of ['main', 'off'] as const) {
-      const rig = createHand(kind, side === 'me' ? 5 : 0.9, keep);
+      const rig = createHand(kind, keep);
       const rest = handRest(side, kind);
-      rig.apply(rest);
+      rig.apply(rest, shoulderOf(side, kind));
       scene.add(rig.group);
       hands[side][kind] = { rig, side, kind, rest, cur: rest, track: null };
     }
@@ -801,7 +814,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
           };
         }
         ctl.cur = pose;
-        ctl.rig.apply(pose);
+        ctl.rig.apply(pose, shoulderOf(side, kind));
       }
     }
 
@@ -1188,7 +1201,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     const spread = Math.min(0.2, 1.1 / Math.max(1, n));
     fan.forEach((c, i) => {
       const a = (i - (n - 1) / 2) * spread;
-      c.position.set(0.2 + Math.sin(a) * 1.1, 0.4 + Math.cos(a) * 0.36 + i * 0.001, -2.62 - i * 0.012);
+      c.position.set(0.2 + Math.sin(a) * 1.1, 0.4 + Math.cos(a) * 0.36 + i * 0.001, -2.98 - i * 0.012);
       c.rotation.set(-0.28, 0, -a);
       c.scale.setScalar(0.78);
     });

@@ -78,11 +78,13 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | Tempo | Overtime (rare) | Gain 1 extra action this turn (the card itself costs no action in the end). |
 | Tempo | Stall | Your opponent has 1 fewer action on their next turn (minimum 1). Only playable when turns have 2+ actions. |
 | High risk | All In | This round's loser counts 2 losses instead of 1. Does not stack. |
-| High risk | Fate Swap (rare) | When the round is scored, you and your opponent trade totals: you are judged on theirs, and they on yours. Two Fate Swaps cancel out. |
+| High risk | Fate Swap (rare, once per match) | When the round is scored, you and your opponent trade totals: you are judged on theirs, and they on yours. Two Fate Swaps cancel out. You can only ever get one Fate Swap per match. |
 | High risk | Desperation | Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round. |
 | High risk | Chaos (rare) | Reroll 1 random die from each player. |
 
 **Peek** is not offensive, so it cannot be answered. Its name appears on the table like any card, so your opponent learns that you looked, but never which die. Once you have peeked at a die you keep seeing its value for the rest of the round, even if it changes. An unused Peek stays in your hand for the next round. Each player can only ever get one Peek per match.
+
+**Fate Swap** works the same way when it comes to being dealt: each player can only ever get one Fate Swap per match, and an unused one stays in your hand (or face down) for the next round, so you never lose your only one by not getting to play it.
 
 **Offensive cards** (they act on the opponent): Swap, Read, Curse, Distortion, Corruption, Jam, Stall, All In, Fate Swap and Chaos. These are the only cards that can be answered.
 

@@ -1,7 +1,6 @@
 /**
- * The bar around the table: floor, wallpaper and panelling, a back bar with rows of bottles, two pendant
- * lamps with a cone of light each, a neon sign, wall lamps, a candle and a few specks of dust drifting in
- * the light. All of it is boxes, cylinders and small canvas pictures made in code. Every bottle is the
+ * The bar around the table: floor, wallpaper and panelling, a back bar with rows of bottles, two beams of
+ * light over the table, a neon sign, wall lamps, a candle and a few specks of dust drifting in the light. All of it is boxes, cylinders and small canvas pictures made in code. Every bottle is the
  * same kind of shape with its own colour, so there are no models to load or to copy.
  */
 import * as THREE from 'three';
@@ -10,6 +9,7 @@ import {
   CREAM,
   backlightCanvas,
   coneCanvas,
+  coneTopCanvas,
   flameCanvas,
   floorTile,
   glowCanvas,
@@ -141,7 +141,7 @@ export function buildBar(scene: THREE.Scene, keep: Keep): Bar {
     box(0.3, 0.3, 0.06, pip, 7.2 + px, 2.7 + py, BACK_Z - 0.22);
   }
 
-  // ---- lamps: wall lamps at the sides, and two pendants over the table
+  // ---- lamps on the back wall
   const glowMap = keep(texture(glowCanvas()));
   const glowMat = (c: number, o: number) => keep(new THREE.SpriteMaterial({ map: glowMap, color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false }));
   for (const x of [-8.4, 8.4, -3.2, 3.2]) {
@@ -152,42 +152,33 @@ export function buildBar(scene: THREE.Scene, keep: Keep): Bar {
     box(0.28, 0.5, 0.2, brass, x, 2.4, BACK_Z - 0.25);
   }
 
-  const shadeGeo = keep(new THREE.CylinderGeometry(0.22, 0.8, 0.55, 14, 1, true));
-  const shadeMat = lambert('#2a1624', { side: THREE.DoubleSide, emissive: 0x180a10 });
-  const rimMat = brass;
-  const bulbGeo = keep(new THREE.SphereGeometry(0.2, 8, 6));
-  const bulbMat = keep(new THREE.MeshBasicMaterial({ color: 0xfff0c0 }));
+  // Two beams of light over the table. There are no lamps to see: the beams come in from above the picture.
+  // They are the same strength as before, with a second, narrowing piece above each so the top never ends in an edge.
   const coneTex = keep(texture(coneCanvas()));
   const coneMat = keep(new THREE.MeshBasicMaterial({ map: coneTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   const coneGeo = keep(new THREE.CylinderGeometry(0.62, 2.1, 3.4, 18, 1, true));
-  const cordGeo = keep(new THREE.BoxGeometry(0.04, 3, 0.04));
+  const topTex = keep(texture(coneTopCanvas()));
+  const topMat = keep(new THREE.MeshBasicMaterial({ map: topTex, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const topGeo = keep(new THREE.CylinderGeometry(0.02, 0.62, 1.45, 18, 1, true));
   for (const x of [-2.7, 2.7]) {
-    const lamp = new THREE.Group();
-    lamp.position.set(x, 3.3, -2.2);
-    const shade = new THREE.Mesh(shadeGeo, shadeMat);
-    lamp.add(shade);
-    const rim = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.82, 0.82, 0.05, 14)), rimMat);
-    rim.position.y = -0.27;
-    lamp.add(rim);
-    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
-    bulb.position.y = -0.22;
-    lamp.add(bulb);
-    const cord = new THREE.Mesh(cordGeo, lambert('#160d1f'));
-    cord.position.y = 1.55;
-    lamp.add(cord);
+    const beam = new THREE.Group();
+    beam.position.set(x, 3.3, -2.2);
     const cone = new THREE.Mesh(coneGeo, coneMat);
     cone.position.y = -0.28 - 1.7;
-    lamp.add(cone);
-    const halo = new THREE.Sprite(glowMat(0xffd890, 0.85));
+    beam.add(cone);
+    const top = new THREE.Mesh(topGeo, topMat);
+    top.position.y = -0.28 + 0.725;
+    beam.add(top);
+    const halo = new THREE.Sprite(glowMat(0xffd890, 0.3));
     halo.scale.set(1.8, 1.8, 1);
     halo.position.y = -0.25;
-    lamp.add(halo);
-    group.add(lamp);
+    beam.add(halo);
+    group.add(beam);
   }
 
-  // ---- candle on the far right corner of the rim (the opponent's glasses stand on the left)
+  // ---- candle on the far rim, right of the middle (the opponent's glasses stand on the left)
   const candle = new THREE.Group();
-  candle.position.set(4.68, 0.26, -2.55);
+  candle.position.set(3.0, 0.26, -2.55);
   const wax = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.13, 0.15, 0.42, 8)), lambert(CREAM, { emissive: 0x3a3020 }));
   wax.position.y = 0.21;
   const dish = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.28, 0.24, 0.06, 10)), brass);
