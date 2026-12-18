@@ -151,10 +151,12 @@ export const GLASS = { r: 0.29, h: 0.66, scale: 1 } as const;
 
 /** Row of dice, glasses and face-down cards for each side. */
 const DICE_Z = 1.0;
-const CARD_Z = 1.4;
-const GLASS_PITCH = 0.6;
-/** The outermost glass, measured from the middle. Further out would fall off the edge of a phone's picture. */
-const GLASS_X0 = 3.5;
+/** Glasses stand in a column along the right edge of the cloth, a little closer together than their width at the rim. */
+const GLASS_PITCH = 0.5;
+/** The middle of that column, measured from the middle of the table. */
+const GLASS_X = 3.7;
+/** The first glass, the one furthest from its drinker. The rest follow towards the drinker's corner. */
+const GLASS_Z0 = -0.45;
 
 export interface Spot {
   x: number;
@@ -193,34 +195,37 @@ export function diceSpots(count: number, side: 'me' | 'opp', round: number): Spo
 export const RIM_TOP = 0.26;
 
 /**
- * Where the six glasses of one side stand: on the rim of the table, at the right hand of whoever is
- * drinking. That is the right of the picture for you and the left of the picture for your opponent, the
- * same spot turned half way round, so each player's drinks are out of the way of their dice and hands.
- * The first shot is the glass nearest the middle, and the row works its way out to the edge.
+ * Where the six glasses of one side stand: in a column down the right edge of the cloth, at the right hand of
+ * whoever is drinking. That is the right of the picture for you and the left of the picture for your opponent,
+ * the same spot turned half way round, so each player's drinks are out of the way of their dice and hands.
+ * The first shot is the glass furthest from its drinker, and the column works its way towards their corner.
  */
 export function glassSpots(side: 'me' | 'opp'): Vec3[] {
-  const z = TABLE.halfD + TABLE.rim / 2;
-  const mine = Array.from({ length: GLASS_COUNT }, (_, i): Vec3 => [GLASS_X0 - (GLASS_COUNT - 1 - i) * GLASS_PITCH, RIM_TOP, z]);
+  const mine = Array.from({ length: GLASS_COUNT }, (_, i): Vec3 => [GLASS_X, TABLE.y, GLASS_Z0 + i * GLASS_PITCH]);
   return side === 'me' ? mine : mine.map((g) => across('opp', g));
 }
 
-/** Where face-down cards lie, fanned out, for one side. Both sides keep them on the left of the picture. */
-export function cardSpots(count: number, side: 'me' | 'opp'): Array<Spot & { y: number }> {
-  const z = side === 'me' ? CARD_Z : -CARD_Z;
-  const n = Math.min(count, 8);
-  const pitch = n > 1 ? Math.min(0.42, 2.0 / (n - 1)) : 0;
-  const mid = -3.15;
-  const dir = side === 'me' ? 1 : -1;
-  return Array.from({ length: n }, (_, i) => ({
-    x: mid + dir * (i - (n - 1) / 2) * pitch,
-    z: z + (side === 'me' ? 1 : -1) * Math.sin(i * 1.7) * 0.05,
-    y: 0.012 + i * 0.012,
-    yaw: (side === 'me' ? 0 : Math.PI) + (i % 2 ? 0.05 : -0.04),
-  }));
-}
+const CARDS_ME: [number, number] = [2.4, 1.96];
+const CARDS_OPP: [number, number] = [3.55, -1.45];
 
-/** Played cards end up here, face up, one on top of the other. Cleared when a round starts. */
-export const PILE: Vec3 = [-3.1, 0, 0];
+/**
+ * Where face-down cards lie, fanned out, for one side. Yours are in front of you, to the right of your hands,
+ * turned sideways to fit between your dice and the edge (their backs look the same either way). Your
+ * opponent's are at the far right corner, clear of the row of their dice, which would hide anything behind it.
+ */
+export function cardSpots(count: number, side: 'me' | 'opp'): Array<Spot & { y: number }> {
+  const n = Math.min(count, 8);
+  const pitch = n > 1 ? Math.min(0.34, 1.0 / (n - 1)) : 0;
+  return Array.from({ length: n }, (_, i) => {
+    const off = (i - (n - 1) / 2) * pitch;
+    const wobble = Math.sin(i * 1.7) * 0.03;
+    const y = 0.012 + i * 0.012;
+    if (side === 'me') return { x: CARDS_ME[0] + off, z: CARDS_ME[1] + wobble, y, yaw: Math.PI / 2 + (i % 2 ? 0.05 : -0.04) };
+    return { x: CARDS_OPP[0] - off, z: CARDS_OPP[1] - wobble, y, yaw: Math.PI + (i % 2 ? 0.05 : -0.04) };
+  });
+}
+/** Played cards end up here, in the near left corner beside the target chip, face up, one on top of the other. Cleared when a round starts. */
+export const PILE: Vec3 = [-3.55, 0, 1.45];
 export const PILE_MAX = 10;
 export const pileSpot = (n: number): Spot & { y: number } => ({
   x: PILE[0] + (((n * 37) % 7) - 3) * 0.02,
@@ -387,22 +392,23 @@ export function seatPose(side: 'me' | 'opp', p: HandPose): HandPose {
 }
 
 /**
- * Where a hand rests when it has nothing to do: at the edge of the table, behind the dice, with the wrist on
- * the rim. Both sit on the left half, so the right is free for the drinks. For `main` that is the right hand of whoever sits there, beside their drinks.
+ * Where a hand rests when it has nothing to do: on the near edge of the table, behind the dice, one hand each
+ * side of the middle and about a shoulder's width apart, fingers pointing at the other player. That is how
+ * anyone sits at a table. For `main` that is the right hand of whoever sits there.
  */
 export function handRest(side: 'me' | 'opp', hand: HandKind): HandPose {
   const p: HandPose = hand === 'main'
-    ? { pos: [-0.7, 0.55, 2.8], yaw: 0.12, pitch: -0.08, curl: 0.25 }
-    : { pos: [-2.5, 0.55, 2.8], yaw: -0.12, pitch: -0.08, curl: 0.25 };
+    ? { pos: [1.3, 0.55, 2.8], yaw: 0, pitch: -0.08, curl: 0.25 }
+    : { pos: [-1.3, 0.55, 2.8], yaw: 0, pitch: -0.08, curl: 0.25 };
   return seatPose(side, p);
 }
 
 /**
- * Where an arm joins its body. Yours come from behind your own chair, out of the picture. The opponent's are
- * in the cut-out's own space (its feet at the origin, x to the right, y up, z towards you), so they move with
- * it when it falls over.
+ * Where an arm joins its body. Yours come from behind your own chair, out of the picture, a little wider than
+ * your hands so the arms run straight back. The opponent's are in the cut-out's own space (its feet at the
+ * origin, x to the right, y up, z towards you), so they move with it when it falls over.
  */
-export const SHOULDER_ME: Record<HandKind, Vec3> = { main: [1.1, 1.7, 8.8], off: [-2.0, 1.7, 8.8] };
+export const SHOULDER_ME: Record<HandKind, Vec3> = { main: [1.6, 1.7, 8.8], off: [-1.6, 1.7, 8.8] };
 export const SHOULDER_OPP: Record<HandKind, Vec3> = { main: [-0.95, 0.66, 0.1], off: [0.95, 0.66, 0.1] };
 
 /** The lowest a hand goes over the table, so it never sinks into the cloth or the rim. */
@@ -561,6 +567,21 @@ export const DRINK_MS = 3300;
 /** When a drink that is one too many hits. */
 export const KO_AT_MS = 2350;
 
+/** How far the cut-out leans over its glass, sideways, at most. */
+export const LEAN_X = 1.3;
+/** Leaning tilts it too, in radians. */
+export const LEAN_TILT = 0.1;
+
+/**
+ * How far the drinker leans towards their glass, 0 to 1: out to it, along with it while it is lifted, back
+ * upright for the mouth, out again to set it down, and back. The far seat is a cut-out whose arms are short,
+ * so it leans instead of stretching an arm across the whole table. Your own body is behind the camera.
+ */
+export function leanAt(ms: number): number {
+  const ramp = (a: number, b: number) => smooth(clamp01((ms - a) / (b - a)));
+  return ramp(0, 420) - ramp(1250, 1650) + ramp(2250, 2850) - ramp(2850, 3300);
+}
+
 export interface DrinkPose {
   hand: HandPose;
   /** Where the bottom of the glass is. */
@@ -574,13 +595,16 @@ export interface DrinkPose {
 }
 
 /** Where the glass goes to be drunk from: in front of the face of whoever drinks. */
-export const mouthSpot = (side: 'me' | 'opp', glass: Vec3): Vec3 => (side === 'me' ? [glass[0] * 0.3 + 0.2, 2.3, 4.25] : [glass[0] * 0.08, 1.75, -2.95]);
+export const mouthSpot = (side: 'me' | 'opp', glass: Vec3): Vec3 => (side === 'me' ? [glass[0] * 0.12 + 0.15, 2.3, 4.25] : [glass[0] * 0.08, 1.75, -2.95]);
 
-/** The hand holds the glass from the side, palm to it, thumb on top, with the arm coming up from below. */
+/**
+ * The right hand holds the glass from its right, palm to it, thumb on top, the way a right hand takes hold
+ * without turning the wrist. The glasses stand in a column down the edge, so that side is always free.
+ */
 const GRIP_ROLL = -Math.PI / 2;
 const gripAt = (g: Vec3, tilt: number): Vec3 => {
   const mid = GLASS.h * 0.6;
-  return [g[0] + 0.62, g[1] + Math.cos(tilt) * mid - 0.05, g[2] + Math.sin(tilt) * mid + 0.55];
+  return [g[0] + 0.55, g[1] + Math.cos(tilt) * mid - 0.05, g[2] + Math.sin(tilt) * mid + 0.55];
 };
 const gripPitch = (tilt: number) => 0.12 + tilt * 0.7;
 
@@ -592,13 +616,21 @@ export function drinkPose(side: 'me' | 'opp', glassSpot: Vec3, ms: number): Drin
   const at = (t: number) => ms >= t;
   const sect = (a: number, b: number) => smooth(clamp01((ms - a) / (b - a)));
 
-  // Where the glass is, in my seat's terms. It leaves the cloth, comes to the mouth, and goes back.
+  // Where the glass is, in my seat's terms. It leaves the cloth, comes to the mouth, and goes back. It goes
+  // straight up before it moves in, and comes straight down at the end, so it never knocks the glasses beside it.
+  const above: Vec3 = [g[0], g[1] + 0.45, g[2]];
   let pos: Vec3 = g;
   let tilt = 0;
-  if (at(650) && ms < 1250) pos = mixV(g, lifted, sect(650, 1250));
-  else if (at(1250) && ms < 2250) pos = mixV(lifted, mouth, sect(1250, 1650));
-  else if (at(2250) && ms < 2850) pos = mixV(mouth, [g[0], g[1] + 0.45, g[2]], sect(2250, 2850));
-  else if (at(2850)) pos = mixV([g[0], g[1] + 0.45, g[2]], [g[0], g[1], g[2]], sect(2850, 3050));
+  if (at(650) && ms < 1250) {
+    const u = sect(650, 1250);
+    const slide = smooth(clamp01((u - 0.55) / 0.45));
+    pos = [mix(g[0], lifted[0], slide), mix(g[1], lifted[1], u), mix(g[2], lifted[2], slide)];
+  } else if (at(1250) && ms < 2250) pos = mixV(lifted, mouth, sect(1250, 1650));
+  else if (at(2250) && ms < 2850) {
+    const u = sect(2250, 2850);
+    const slide = smooth(clamp01(u / 0.75));
+    pos = [mix(mouth[0], above[0], slide), mix(mouth[1], above[1], u), mix(mouth[2], above[2], slide)];
+  } else if (at(2850)) pos = mixV(above, g, sect(2850, 3050));
   if (ms >= 1400 && ms < 2250) tilt = 2.05 * sect(1400, 1950);
   else if (ms >= 2250 && ms < 2850) tilt = 2.05 * (1 - sect(2250, 2650));
   tilt += ms >= 1950 && ms < 2250 ? Math.sin((ms - 1950) * 0.06) * 0.05 : 0;
@@ -608,31 +640,35 @@ export function drinkPose(side: 'me' | 'opp', glassSpot: Vec3, ms: number): Drin
   // When it lands it lies on its side, so its middle is as high as its radius.
   const finalPos: Vec3 = ms >= 2900 ? [pos[0], pos[1] + (GLASS.r - 0.0) * smooth(clamp01((ms - 2900) / 380)), pos[2]] : pos;
 
-  // The hand: reaches out, takes hold, goes along with the glass, lets go and goes home.
-  const reachAt: Vec3 = [gripAt(g, 0)[0] + 0.55, gripAt(g, 0)[1] + 0.3, gripAt(g, 0)[2] + 0.35];
+  // The hand: reaches out, takes hold, goes along with the glass, lets go and goes home. It travels high along
+  // the near edge, clear of the dice and the glasses in front, and only comes down beside the one it wants.
+  const grip = gripAt(g, 0);
+  const reachAt: Vec3 = [grip[0] + 0.3, grip[1] + 0.85, grip[2] + 0.3];
+  const alongEdge: Vec3 = [3.0, 1.3, 2.6];
   let hand: HandPose;
-  if (ms < 420) {
+  if (ms < 650) {
     hand = sampleKeys(
       [
         { t: 0, pos: rest.pos, yaw: rest.yaw, pitch: rest.pitch, curl: rest.curl, roll: 0 },
+        { t: 200, pos: alongEdge, yaw: 0.08, pitch: 0.05, curl: 0.2, roll: -0.5 },
         { t: 420, pos: reachAt, yaw: 0.15, pitch: 0.1, curl: 0.12, roll: -1.0 },
+        { t: 650, pos: grip, yaw: 0.2, pitch: gripPitch(0), curl: 0.85, roll: GRIP_ROLL },
       ],
       ms,
     );
-  } else if (ms < 650) {
-    const u = smooth(clamp01((ms - 420) / 230));
-    hand = { pos: mixV(reachAt, gripAt(g, 0), u), yaw: mix(0.15, 0.2, u), pitch: mix(0.1, gripPitch(0), u), curl: mix(0.12, 0.85, u), roll: mix(-1.0, GRIP_ROLL, u) };
-  } else if (ms < 2850) {
+  } else if (ms < 3050) {
     hand = { pos: gripAt(pos, tilt), yaw: 0.2, pitch: gripPitch(tilt), curl: 0.85, roll: GRIP_ROLL };
   } else {
-    const u = smooth(clamp01((ms - 2850) / 450));
-    hand = {
-      pos: mixV(gripAt([g[0], g[1] + 0.45 * (1 - u), g[2]], 0), rest.pos, u),
-      yaw: mix(0.2, rest.yaw, u),
-      pitch: mix(gripPitch(0), rest.pitch, u),
-      curl: mix(0.3, rest.curl, u),
-      roll: mix(GRIP_ROLL, 0, u),
-    };
+    // Lets go, lifts away from the glass as it tips over, and goes home along the edge.
+    hand = sampleKeys(
+      [
+        { t: 3050, pos: grip, yaw: 0.2, pitch: gripPitch(0), curl: 0.85, roll: GRIP_ROLL },
+        { t: 3120, pos: [grip[0] + 0.2, 1.3, grip[2] - 0.1], yaw: 0.15, pitch: 0.1, curl: 0.3, roll: -0.9 },
+        { t: 3210, pos: alongEdge, yaw: 0.05, pitch: 0, curl: 0.25, roll: -0.3 },
+        { t: DRINK_MS, pos: rest.pos, yaw: rest.yaw, pitch: rest.pitch, curl: rest.curl, roll: 0 },
+      ],
+      ms,
+    );
   }
 
   return {

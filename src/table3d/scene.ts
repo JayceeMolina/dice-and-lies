@@ -37,7 +37,10 @@ import {
   drinkPose,
   faintAmount,
   fallAngle,
+  LEAN_TILT,
+  LEAN_X,
   glassSpots,
+  leanAt,
   handRest,
   SHOULDER_ME,
   SHOULDER_OPP,
@@ -238,10 +241,17 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   };
 
   // ---- light: warm lamps over the table, and a purple bounce from the room
-  scene.add(new THREE.HemisphereLight(0xfff0d8, 0xb08aa8, 2.3));
+  scene.add(new THREE.HemisphereLight(0xfff0d8, 0xb08aa8, 3.0));
   const lamp = new THREE.PointLight(0xffd9a0, 52, 0, 2);
   lamp.position.set(0, 3.6, 0.2);
   scene.add(lamp);
+  // Two more over the back bar, so the bottles and the wall behind the opponent stay as bright as they were
+  // when beams of light fell there. They are real lights now, with no shape of their own to see.
+  for (const x of [-2.7, 2.7]) {
+    const backLight = new THREE.PointLight(0xffd9a0, 42, 0, 2);
+    backLight.position.set(x, 3.3, -5.4);
+    scene.add(backLight);
+  }
 
   const bar = buildBar(scene, keep);
 
@@ -282,12 +292,12 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   const chipTex = keep(texture(chipCanvas(0), { crisp: true }));
   const chipSide = keep(new THREE.MeshLambertMaterial({ color: CRANBERRY }));
   const chipFace = keep(new THREE.MeshLambertMaterial({ map: chipTex }));
-  // The chip leans towards you so its number reads over the dice in front of it.
-  const CHIP_R = 0.78;
-  const CHIP_TILT = 0.62;
+  // The chip stands in the near left corner, leaning back towards you so its number reads at a glance.
+  const CHIP_R = 0.5;
+  const CHIP_TILT = 0.95;
   const CHIP_Y = CHIP_R * Math.sin(CHIP_TILT) + 0.1;
-  const CHIP_X = 3.6;
-  const CHIP_Z = -0.15;
+  const CHIP_X = -2.5;
+  const CHIP_Z = 1.92;
   const chip = new THREE.Group();
   const chipDisc = new THREE.Group();
   chipDisc.add(new THREE.Mesh(keep(new THREE.CylinderGeometry(CHIP_R, CHIP_R, 0.16, 28)), chipSide));
@@ -306,8 +316,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     m.rotation.x = -Math.PI / 2;
     return m;
   };
-  const chipShadow = flatShadow(1.9);
-  chipShadow.position.set(CHIP_X, 0.01, CHIP_Z + 0.2);
+  const chipShadow = flatShadow(1.4);
+  chipShadow.position.set(CHIP_X, 0.01, CHIP_Z + 0.15);
   scene.add(chipShadow);
 
   // ---- dice
@@ -444,6 +454,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   scene.add(standeeGroup);
   let standee: THREE.Mesh | null = null;
   let standeeFor: number | null = null;
+  /** Tilt added while the cut-out leans over a glass. */
+  let standeeLean = 0;
   const standeeShadow = flatShadow(3.4);
   standeeShadow.position.set(0, 0.01, STANDEE_Z + 0.3);
   scene.add(standeeShadow);
@@ -763,9 +775,18 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       const spot = glassSpots(drink.side)[drink.index];
       const g = glasses[drink.side][drink.index];
       applyDrink(g, drink.side, spot, Math.min(ms, DRINK_MS));
+      // The cut-out leans over to its glass instead of stretching an arm across the table.
+      if (drink.side === 'opp') {
+        const lean = leanAt(Math.min(ms, DRINK_MS)) * (spot[0] < 0 ? -1 : 1);
+        standeeGroup.position.x = lean * LEAN_X;
+        standeeShadow.position.x = lean * LEAN_X;
+        standeeLean = -lean * LEAN_TILT;
+        if (!ambient) standeeGroup.rotation.z = standeeLean;
+      }
       busy = true;
       if (ms >= DRINK_MS) {
         g.drunk = true;
+        if (drink.side === 'opp') standeeLean = 0;
         drink = null;
       }
     }
@@ -822,7 +843,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     if (ambient) {
       const s = t / 1000;
       standeeGroup.scale.y = 1 + Math.sin(s * 1.6) * 0.008;
-      if (!ko || ko.side !== 'opp') standeeGroup.rotation.z = Math.sin(s * 0.6) * 0.008;
+      if (!ko || ko.side !== 'opp') standeeGroup.rotation.z = Math.sin(s * 0.6) * 0.008 + standeeLean;
     }
 
     // the chip drops in with a small overshoot
@@ -864,9 +885,9 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   function applyDrink(g: GlassRig, side: Side, spot: Vec3, ms: number) {
     const p = drinkPose(side, spot, ms);
     g.group.position.set(p.glass[0], p.glass[1], p.glass[2]);
-    // Tipped towards the drinker, then fallen on its side. Turning the glass round for the far seat makes
-    // "towards the drinker" work out the same way for both.
-    g.group.rotation.set(p.tilt, side === 'opp' ? Math.PI : 0, -p.roll, 'YXZ');
+    // Tipped towards the drinker, then fallen on its side with its top pointing at the middle of the table, away
+    // from the hand that let go of it. Turning the glass round for the far seat makes both work out the same way.
+    g.group.rotation.set(p.tilt, side === 'opp' ? Math.PI : 0, p.roll, 'YXZ');
     const level = Math.max(0.001, p.liquid);
     g.liquid.scale.y = level;
     g.liquid.position.y = 0.04 + (liquidH * level) / 2;

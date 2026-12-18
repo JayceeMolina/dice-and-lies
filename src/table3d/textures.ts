@@ -111,10 +111,10 @@ export function zonesCanvas(): HTMLCanvasElement {
   g.strokeStyle = 'rgba(246,236,210,0.34)';
   g.lineWidth = 3;
   g.setLineDash([10, 8]);
-  const x = TABLE.halfW - 0.7;
+  const x = TABLE.halfW - 1.35;
   const rect = (z0: number, z1: number) => g.strokeRect((TABLE.halfW - x) * perUnit, (z0 + TABLE.halfD) * perUnit, x * 2 * perUnit, (z1 - z0) * perUnit);
-  rect(0.3, 1.75);
-  rect(-1.75, -0.3);
+  rect(0.3, 1.65);
+  rect(-1.65, -0.3);
   return c;
 }
 
@@ -347,28 +347,6 @@ export function glowCanvas(): HTMLCanvasElement {
   grad.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 32, 32);
-  return c;
-}
-
-/** The cone of light under a lamp: bright at the top, fading out at the bottom and the edges. */
-export function coneCanvas(): HTMLCanvasElement {
-  const [c, g] = canvas(16, 64);
-  for (let y = 0; y < 64; y++) {
-    const a = 0.5 * (1 - y / 64) ** 1.4;
-    g.fillStyle = `rgba(255,214,150,${a.toFixed(3)})`;
-    g.fillRect(0, y, 16, 1);
-  }
-  return c;
-}
-
-/** The narrowing piece above a beam: as bright as the top of the beam where they meet, then fading to nothing. */
-export function coneTopCanvas(): HTMLCanvasElement {
-  const [c, g] = canvas(16, 64);
-  for (let y = 0; y < 64; y++) {
-    const a = 0.5 * (y / 64) ** 1.4;
-    g.fillStyle = `rgba(255,214,150,${a.toFixed(3)})`;
-    g.fillRect(0, y, 16, 1);
-  }
   return c;
 }
 

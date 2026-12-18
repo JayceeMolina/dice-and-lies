@@ -35,6 +35,7 @@ import {
   hiddenQuat,
   hoverSpot,
   inPalm,
+  leanAt,
   makeToss,
   mouthSpot,
   pileSpot,
@@ -143,33 +144,70 @@ const finite = (v: number[]) => v.every((n) => Number.isFinite(n));
 const poseFinite = (p: HandPose) => finite(p.pos) && finite([p.yaw, p.pitch, p.curl, p.roll ?? 0]);
 
 describe('glasses', () => {
-  it('stand clear of each other, on the rim at each player\'s right hand, and well inside the picture', () => {
+  it('stand clear of each other, in a column down the edge of the cloth, clear of the dice', () => {
+    // The furthest a die can reach from the middle: the row of five, a little untidy, and a die that has turned.
+    let diceReach = 0;
+    for (let round = 1; round <= 60; round++) for (const d of diceSpots(5, 'me', round)) diceReach = Math.max(diceReach, Math.abs(d.x));
+    diceReach += 0.43 * Math.SQRT2;
     for (const side of SIDES) {
       const spots = glassSpots(side);
       for (let i = 0; i < spots.length; i++) {
         for (let j = i + 1; j < spots.length; j++) {
-          expect(Math.hypot(spots[i][0] - spots[j][0], spots[i][2] - spots[j][2])).toBeGreaterThan(GLASS.r * 2);
+          // The bases are narrower than the rims, so glasses may stand a little closer than their width.
+          expect(Math.hypot(spots[i][0] - spots[j][0], spots[i][2] - spots[j][2])).toBeGreaterThan(GLASS.r * 0.76 * 2);
         }
       }
       for (const g of spots) {
-        expect(g[1]).toBe(RIM_TOP);
-        expect(Math.abs(g[2])).toBeGreaterThan(TABLE.halfD);
-        expect(Math.abs(g[0])).toBeLessThan(TABLE.halfW);
-        // Nothing stands in the middle, where it would be in the way.
-        expect(Math.abs(g[0])).toBeGreaterThanOrEqual(0.5);
+        expect(g[1]).toBe(TABLE.y);
+        expect(Math.abs(g[2]) + GLASS.r).toBeLessThan(TABLE.halfD + 0.1);
+        expect(Math.abs(g[0]) + GLASS.r).toBeLessThan(TABLE.halfW);
+        expect(Math.abs(g[0]) - GLASS.r).toBeGreaterThan(diceReach);
       }
     }
-    // Yours are on the right of the picture and nearest you. Theirs are the same spots turned half way round.
-    for (const g of glassSpots('me')) expect(g[0] > 0 && g[2] > 0).toBe(true);
+    // Yours are on the right of the picture, the same spots turned half way round are theirs.
+    for (const g of glassSpots('me')) expect(g[0]).toBeGreaterThan(0);
     glassSpots('opp').forEach((g, i) => close(g, across('opp', glassSpots('me')[i])));
-    for (const g of glassSpots('opp')) expect(g[0] < 0 && g[2] < 0).toBe(true);
+    for (const g of glassSpots('opp')) expect(g[0]).toBeLessThan(0);
   });
 
-  it('the first shot is the glass nearest the middle and the row works its way out as the match goes on', () => {
+  it('the first shot is the glass furthest from its drinker and the column works its way towards them', () => {
+    const mine = glassSpots('me').map((g) => g[2]);
+    for (let i = 1; i < mine.length; i++) expect(mine[i]).toBeGreaterThan(mine[i - 1]);
+    const theirs = glassSpots('opp').map((g) => g[2]);
+    for (let i = 1; i < theirs.length; i++) expect(theirs[i]).toBeLessThan(theirs[i - 1]);
+  });
+});
+
+describe('face-down cards, the pile and the chip', () => {
+  it('lie on the cloth, clear of the dice, the glasses and each other\'s places', () => {
     for (const side of SIDES) {
-      const xs = glassSpots(side).map((g) => Math.abs(g[0]));
-      for (let i = 1; i < xs.length; i++) expect(xs[i]).toBeGreaterThan(xs[i - 1]);
+      // At most two cards can be face down at once.
+      for (const n of [1, 2]) {
+        for (const c of cardSpots(n, side)) {
+          expect(Math.abs(c.z)).toBeLessThan(TABLE.halfD);
+          // The dice rows end at 1.65 from the middle, and the picture hides whatever is behind a row of dice.
+          const sideways = Math.abs(Math.cos(c.yaw)) < 0.5;
+          const reachX = sideways ? 0.44 : 0.31;
+          const reachZ = sideways ? 0.31 : 0.44;
+          if (side === 'me') expect(c.z - reachZ).toBeGreaterThanOrEqual(1.58);
+          else expect(c.x - reachX).toBeGreaterThanOrEqual(2.95);
+          expect(c.x + reachX).toBeLessThan(TABLE.halfW);
+          expect(Math.abs(c.z) + reachZ).toBeLessThan(TABLE.halfD + 0.05);
+          for (const g of glassSpots(side)) expect(Math.hypot(c.x - g[0], c.z - g[2])).toBeGreaterThan(GLASS.r + 0.5);
+          for (const g of glassSpots(side === 'me' ? 'opp' : 'me')) expect(Math.hypot(c.x - g[0], c.z - g[2])).toBeGreaterThan(GLASS.r + 0.5);
+        }
+      }
     }
+    // Yours are to the right of your hands, not under them.
+    const rest = handRest('me', 'main');
+    for (const c of cardSpots(2, 'me')) expect(c.x - 0.44).toBeGreaterThan(rest.pos[0] + 0.4);
+  });
+
+  it('the pile sits in the near left corner, clear of the dice and of their glasses', () => {
+    const p = pileSpot(0);
+    expect(p.x - 0.31).toBeGreaterThan(-TABLE.halfW);
+    expect(p.x + 0.31).toBeLessThan(-3.1);
+    for (const g of glassSpots('opp')) expect(Math.hypot(p.x - g[0], p.z - g[2])).toBeGreaterThan(GLASS.r + 0.5);
   });
 });
 
@@ -188,6 +226,25 @@ describe('hands and arms', () => {
     // The main hand is the right hand, so it is to the right of the left hand as its owner sees it.
     expect(handRest('me', 'main').pos[0]).toBeGreaterThan(handRest('me', 'off').pos[0]);
     expect(handRest('opp', 'main').pos[0]).toBeLessThan(handRest('opp', 'off').pos[0]);
+  });
+
+  it('rest one each side of the middle, about a shoulder apart, with the arms running straight back', () => {
+    for (const side of SIDES) {
+      const main = handRest(side, 'main').pos;
+      const off = handRest(side, 'off').pos;
+      // Level and evenly spaced about the middle, with room for a hand between them.
+      expect(main[2]).toBeCloseTo(off[2], 6);
+      expect(main[0]).toBeCloseTo(-off[0], 6);
+      expect(Math.abs(main[0] - off[0])).toBeGreaterThan(2);
+      expect(Math.abs(main[0] - off[0])).toBeLessThan(3.4);
+    }
+    // The sleeve is nearly in line with the way the hand points, so the wrist is not bent.
+    for (const kind of ['main', 'off'] as const) {
+      expect(Math.abs(SHOULDER_ME[kind][0] - handRest('me', kind).pos[0])).toBeLessThan(0.5);
+      expect(Math.abs(SHOULDER_OPP[kind][0] - handRest('opp', kind).pos[0])).toBeLessThan(0.5);
+      // Both hands sit level with each other, not one pointing across and one pointing up.
+      expect(handRest('me', kind).yaw).toBeCloseTo(0, 1);
+    }
   });
 
   it('every arm can reach its hand over the rim without going through the table', () => {
@@ -265,6 +322,32 @@ describe('the drink', () => {
       }
     });
   }
+
+  it('the hand takes hold from the outside of the column and never goes through another glass', () => {
+    for (const side of SIDES) {
+      const spots = glassSpots(side).map((g) => across(side, g));
+      spots.forEach((spot, i) => {
+        for (let ms = 650; ms <= 2850; ms += 50) {
+          const hand = across(side, drinkPose(side, glassSpots(side)[i], ms).hand.pos);
+          // Low down, the hand is beside the glass on the outer side, so no other glass is in the way.
+          if (hand[1] < GLASS.h + 0.3) for (const other of spots) expect(hand[0]).toBeGreaterThan(other[0] + GLASS.r);
+        }
+      });
+    }
+  });
+
+  it('a glass that has been drunk lies with its top towards the middle, and the cut-out leans over to reach it', () => {
+    expect(leanAt(0)).toBe(0);
+    expect(leanAt(DRINK_MS)).toBeCloseTo(0, 6);
+    expect(leanAt(800)).toBeCloseTo(1, 6);
+    // Upright for the moment the glass is at the mouth, over to the glass again to set it down.
+    expect(leanAt(1900)).toBeCloseTo(0, 6);
+    expect(leanAt(2850)).toBeCloseTo(1, 6);
+    for (let ms = 0; ms <= DRINK_MS; ms += 25) {
+      expect(leanAt(ms)).toBeGreaterThanOrEqual(-1e-9);
+      expect(leanAt(ms)).toBeLessThanOrEqual(1 + 1e-9);
+    }
+  });
 
   it('is the same length as the 2D screen\'s shot, and the faint comes after the glass reaches the mouth', () => {
     expect(KO_AT_MS).toBeLessThan(DRINK_MS);

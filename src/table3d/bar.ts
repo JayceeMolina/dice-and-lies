@@ -1,15 +1,14 @@
 /**
- * The bar around the table: floor, wallpaper and panelling, a back bar with rows of bottles, two beams of
- * light over the table, a neon sign, wall lamps, a candle and a few specks of dust drifting in the light. All of it is boxes, cylinders and small canvas pictures made in code. Every bottle is the
- * same kind of shape with its own colour, so there are no models to load or to copy.
+ * The bar around the table: floor, wallpaper and panelling, a back bar with rows of bottles, a neon sign,
+ * wall lamps, a candle and a few specks of dust drifting in the light. All of it is boxes, cylinders and
+ * small canvas pictures made in code. Every bottle is the same kind of shape with its own colour, so there
+ * are no models to load or to copy.
  */
 import * as THREE from 'three';
 import { Rng } from '../engine/rng';
 import {
   CREAM,
   backlightCanvas,
-  coneCanvas,
-  coneTopCanvas,
   flameCanvas,
   floorTile,
   glowCanvas,
@@ -150,30 +149,6 @@ export function buildBar(scene: THREE.Scene, keep: Keep): Bar {
     s.position.set(x, 2.6, BACK_Z - 0.1);
     group.add(s);
     box(0.28, 0.5, 0.2, brass, x, 2.4, BACK_Z - 0.25);
-  }
-
-  // Two beams of light over the table. There are no lamps to see: the beams come in from above the picture.
-  // They are the same strength as before, with a second, narrowing piece above each so the top never ends in an edge.
-  const coneTex = keep(texture(coneCanvas()));
-  const coneMat = keep(new THREE.MeshBasicMaterial({ map: coneTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  const coneGeo = keep(new THREE.CylinderGeometry(0.62, 2.1, 3.4, 18, 1, true));
-  const topTex = keep(texture(coneTopCanvas()));
-  const topMat = keep(new THREE.MeshBasicMaterial({ map: topTex, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  const topGeo = keep(new THREE.CylinderGeometry(0.02, 0.62, 1.45, 18, 1, true));
-  for (const x of [-2.7, 2.7]) {
-    const beam = new THREE.Group();
-    beam.position.set(x, 3.3, -2.2);
-    const cone = new THREE.Mesh(coneGeo, coneMat);
-    cone.position.y = -0.28 - 1.7;
-    beam.add(cone);
-    const top = new THREE.Mesh(topGeo, topMat);
-    top.position.y = -0.28 + 0.725;
-    beam.add(top);
-    const halo = new THREE.Sprite(glowMat(0xffd890, 0.3));
-    halo.scale.set(1.8, 1.8, 1);
-    halo.position.y = -0.25;
-    beam.add(halo);
-    group.add(beam);
   }
 
   // ---- candle on the far rim, right of the middle (the opponent's glasses stand on the left)
