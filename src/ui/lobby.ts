@@ -158,7 +158,7 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
 }
 
 function lanHelp(info: ServerInfo | null) {
-  if (!info) return null;
+  if (!info || info.public) return null;
   if (!info.lan) {
     return h(
       'p',
@@ -172,6 +172,17 @@ function lanHelp(info: ServerInfo | null) {
     h('p', { class: 'muted' }, 'On your phone (same Wi-Fi), open:'),
     h('ul', {}, ...(info.addresses.length > 0 ? info.addresses.map((a) => h('li', {}, a)) : [h('li', {}, 'No network address found.')])),
   );
+}
+
+/** How a friend gets to this game, which depends on where the server is running. */
+function joinHelp(info: ServerInfo | null) {
+  if (info?.public) {
+    return h('div', { class: 'lan' }, h('p', { class: 'muted' }, 'They open this link, then choose Join and type the code:'), h('ul', {}, h('li', {}, location.origin)));
+  }
+  if (info?.lan && info.addresses.length > 0) {
+    return h('div', { class: 'lan' }, h('p', { class: 'muted' }, 'They open this on their phone or computer, then choose Join:'), h('ul', {}, ...info.addresses.map((a) => h('li', {}, a))));
+  }
+  return h('p', { class: 'muted' }, 'They need to open this same game and choose Join. To let a phone on your Wi-Fi in, restart with "npm run play:lan".');
 }
 
 /** Shown while the host waits for a friend to join. */
@@ -188,9 +199,7 @@ export function renderWaiting(root: HTMLElement, room: string, info: ServerInfo 
         h('div', { class: 'whoami' }, h('span', { class: 'avatar' }, avatarSprite(avatar)), h('strong', {}, name)),
         h('p', { class: 'muted' }, 'Tell your friend this code:'),
         h('p', { class: 'room-code', label: `Room code ${room.split('').join(' ')}` }, room),
-        info?.lan && info.addresses.length > 0
-          ? h('div', { class: 'lan' }, h('p', { class: 'muted' }, 'They open this on their phone or computer, then choose Join:'), h('ul', {}, ...info.addresses.map((a) => h('li', {}, a))))
-          : h('p', { class: 'muted' }, 'They need to open this same game and choose Join. To let a phone on your Wi-Fi in, restart with "npm run play:lan".'),
+        joinHelp(info),
         h('p', { class: 'muted' }, 'Waiting for them to join…'),
         h('div', { class: 'btns left' }, h('button', { class: 'ghost', onclick: cancel }, 'Cancel')),
       ),

@@ -1,5 +1,5 @@
 /**
- * The sound system: one Web Audio context with three buses (music, effects, ambience) under a master
+ * The sound system: one Web Audio context with two buses (music, effects) under a master
  * volume. Nothing plays until the person clicks or presses a key, because browsers do not allow it sooner, and
  * the whole thing sleeps while the tab is hidden. Choices are kept in this browser only.
  */
@@ -18,7 +18,7 @@ import {
   type Slider,
   type SoundSettings,
 } from './settings';
-import { crackle, farClink, heartbeat, makeNoise, murmur, musicNote, playRecipe, type Out } from './synth';
+import { heartbeat, makeNoise, musicNote, playRecipe, type Out } from './synth';
 
 const KEY = 'dal-sound';
 /** How far a sound sits to one side when it happens on that side of the table. */
@@ -43,9 +43,6 @@ class SoundSystem {
   private nextBar = 0;
   private barIndex = 0;
   private tension = 0;
-
-  private ambient: { stop(): void } | null = null;
-  private roomTimers: Array<ReturnType<typeof setTimeout>> = [];
 
   constructor() {
     this.s = parseSettings(read(), prefersCalm());
@@ -169,15 +166,13 @@ class SoundSystem {
     for (const c of CHANNELS) set(this.bus[c], channelGain(this.s, c) * (c === 'music' ? MUSIC_TRIM : 1));
   }
 
-  /** Starts or stops the music and the room to match what can be heard. */
+  /** Starts or stops the music to match what can be heard. */
   private sync(): void {
     const ac = this.ac;
     if (!ac || ac.state !== 'running') return;
     const quiet = silent(this.s);
     if (!quiet && channelGain(this.s, 'music') > 0) this.startMusic();
     else this.stopMusic();
-    if (!quiet && channelGain(this.s, 'ambience') > 0) this.startRoom();
-    else this.stopRoom();
   }
 
   private out(dest: AudioNode): Out {
@@ -211,30 +206,6 @@ class SoundSystem {
     this.musicTimer = undefined;
   }
 
-  private startRoom(): void {
-    const ac = this.ac;
-    if (!ac || this.ambient) return;
-    this.ambient = murmur(ac, this.bus.ambience, this.noise);
-    const again = (min: number, max: number, act: (t: number) => void): void => {
-      const timer = setTimeout(() => {
-        this.roomTimers = this.roomTimers.filter((x) => x !== timer);
-        if (!this.ambient || !this.ac) return;
-        act(this.ac.currentTime + 0.01);
-        again(min, max, act);
-      }, (min + Math.random() * (max - min)) * 1000);
-      this.roomTimers.push(timer);
-    };
-    again(0.25, 1.3, (t) => crackle(this.out(this.bus.ambience), t));
-    again(7, 16, (t) => farClink(this.out(this.bus.ambience), t));
-  }
-
-  private stopRoom(): void {
-    this.ambient?.stop();
-    this.ambient = null;
-    this.roomTimers.forEach(clearTimeout);
-    this.roomTimers = [];
-  }
-
   /** Called when the tab is shown or hidden. A hidden tab makes no sound. */
   visibility(visible: boolean): void {
     const ac = this.ac;
@@ -242,7 +213,6 @@ class SoundSystem {
     if (visible) void ac.resume().then(() => this.sync()).catch(() => undefined);
     else {
       this.stopMusic();
-      this.stopRoom();
       void ac.suspend().catch(() => undefined);
     }
   }

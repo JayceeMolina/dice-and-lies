@@ -1,0 +1,27 @@
+# Render Blueprint for putting Dice & Lies on the internet for free. DEPLOY.md walks through it.
+#
+# `plan: free` is written out on purpose: a service with no plan is a paid one. Do not change it.
+services:
+  - type: web
+    name: dice-and-lies
+    runtime: node
+    plan: free
+    # Closest to Manila. Other choices: oregon, ohio, virginia, frankfurt.
+    region: singapore
+    branch: main
+    # `--include=dev` because the build needs TypeScript. `npm ci` installs exactly what package-lock.json says.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start:public
+    healthCheckPath: /healthz
+    # A push to main goes live by itself. Set to `off` to deploy by hand from the dashboard instead.
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Render's front door sets this header with the real address of each visitor. It is used only to count
+      # requests per person for the rate limits, and is never stored or shown.
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      # Fallback if that header is missing: how many proxies sit in front of the game.
+      - key: TRUST_PROXY_HOPS
+        value: "2"

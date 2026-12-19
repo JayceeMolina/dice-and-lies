@@ -19,6 +19,12 @@ export class RateLimiter {
     return true;
   }
 
+  /** True if this key is still under its limit. Unlike `allow`, it does not count anything. */
+  has(key: string, now: number): boolean {
+    const recent = (this.hits.get(key) ?? []).filter((t) => now - t < this.windowMs);
+    return recent.length < this.limit;
+  }
+
   /** Forget keys with no recent requests. Call now and then so the map cannot grow forever. */
   sweep(now: number): void {
     for (const [key, times] of this.hits) {

@@ -12,6 +12,8 @@ export interface ServerInfo {
   lan: boolean;
   /** Addresses other devices can open, in LAN mode. */
   addresses: string[];
+  /** True when the game is running on a host on the internet, so a friend only needs the link and the code. */
+  public: boolean;
 }
 
 export async function post(path: string, body: unknown): Promise<{ ok: boolean; error?: string } & Record<string, unknown>> {
@@ -34,7 +36,7 @@ export async function serverInfo(): Promise<ServerInfo | null> {
     const response = await fetch('/api/info');
     if (!response.ok) return null;
     const data = (await response.json()) as ServerInfo;
-    return { lan: data.lan === true, addresses: Array.isArray(data.addresses) ? data.addresses.map(String) : [] };
+    return { lan: data.lan === true, public: data.public === true, addresses: Array.isArray(data.addresses) ? data.addresses.map(String) : [] };
   } catch {
     // Opened as a plain file, or the server is not there: the bot still works.
     return null;

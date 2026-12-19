@@ -4,7 +4,7 @@
  * is checked before it is used.
  */
 
-export const CHANNELS = ['music', 'effects', 'ambience'] as const;
+export const CHANNELS = ['music', 'effects'] as const;
 export type Channel = (typeof CHANNELS)[number];
 /** The master volume sits above the three channels. */
 export type Slider = 'master' | Channel;
@@ -20,14 +20,13 @@ export const SOUND_LABELS: Record<Slider, string> = {
   master: 'Master',
   music: 'Music',
   effects: 'Sound effects',
-  ambience: 'Bar ambience',
 };
 
 /** Whether this person asked their system for less motion. They start with the music off. */
 export function defaultSettings(calm = false): SoundSettings {
   return {
-    volume: { master: 0.7, music: 0.5, effects: 0.8, ambience: 0.4 },
-    muted: { all: false, music: calm, effects: false, ambience: false },
+    volume: { master: 0.7, music: 0.5, effects: 0.8 },
+    muted: { all: false, music: calm, effects: false },
   };
 }
 

@@ -16,7 +16,9 @@
     "typecheck": "tsc --noEmit",
     "check:safe": "node scripts/safety-check.mjs && npm audit --audit-level=low",
     "play:lan": "node scripts/build.mjs && node scripts/server.mjs --lan",
-    "start": "node scripts/server.mjs"
+    "start": "node scripts/server.mjs",
+    "start:public": "node scripts/server.mjs --public",
+    "check:server": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "@types/three": "0.187.0",

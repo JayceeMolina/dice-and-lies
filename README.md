@@ -6,7 +6,7 @@ Each round, both players roll dice and try to land closest to a random target nu
 
 ## Status
 
-The rules engine is done and tested. You can play a full match against a simple bot, or play a friend on the same Wi-Fi, in a pixel-art style, across a 3D bar table, with animated hands, cards and Drink Roulette.
+The rules engine is done and tested. You can play a full match against a simple bot, or play a friend over the internet or on the same Wi-Fi, in a pixel-art style, across a 3D bar table, with animated hands, cards and Drink Roulette.
 
 | Step | What | State |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ The rules engine is done and tested. You can play a full match against a simple 
 | 4 | 1v1 with a friend on the same Wi-Fi (no accounts) | Done |
 | 5 | A simple 3D table (three.js, vetted like any package) | Done |
 | 5b | The 3D bar: first-person hands, card and drinking animation, bar room | Done |
-| 6 | Internet play from a free host | Planned |
+| 6 | Internet play from a free host (`DEPLOY.md`) | Ready to deploy |
 
 Later: a balance simulator (bot vs bot over thousands of matches).
 
@@ -52,16 +52,23 @@ Everything is built in code (boxes, cylinders and pixel textures drawn on a canv
 
 ### Sound
 
-There is a **Sound** button in the header (and at the top of the first screen). It opens four sliders, each with its own mute button:
+There is a **Sound** button in the header (and at the top of the first screen). It opens three sliders, each with its own mute button:
 
 - **Master** moves everything.
 - **Music** is a calm lounge-jazz loop: a walking bass, a soft electric piano, a vibraphone and brushed drums, eight bars that repeat. It gets a little tenser, with a faint heartbeat under it, as a player's tolerance runs low.
 - **Sound effects** are the dice rattling and landing, the chip, cards flipping and settling, the glass clinking, the gulps, a glass tipping over, and a short sting when a round is won or lost. They come from what is on the table, so you hear your opponent's moves too, panned a little to their side, in bot games and online.
-- **Bar ambience** is a low murmur of the room, a crackling candle and a far-off clink.
 
 Nothing plays until your first click or key press, because browsers do not allow it sooner. Sound stops while the tab is hidden. Your settings are saved in this browser only. If your system is set to "reduce motion", the music starts muted (you can turn it on). The sounds also tell you nothing the screen does not: they are made from the same public information, so hidden dice and face-down cards stay silent about what they are.
 
 Every sound is **made by the page itself** (Web Audio oscillators and filtered noise, in `src/audio/`). There are no sound files, samples or downloads, so there is nothing to license, and the tune and the drum pattern were written for this project.
+
+### Play a friend over the internet
+
+To play with someone on another network, put the game on a free host. **`DEPLOY.md` is a step-by-step guide** (about ten minutes, on Render's free plan, no card, nothing running on your computer). You get a link. One of you chooses **Host a game** and sends the link and the 4-letter code, and the other chooses **Join**.
+
+`npm run check:server -- https://your-link` checks a live game: the protective headers, that private files stay private, that other websites cannot drive it, and that a game can start. Without a link it checks the copy on your own computer.
+
+The free plan puts the game to sleep after 15 quiet minutes. The first visit afterwards takes about a minute. While anyone has a room open, the page keeps it awake.
 
 ### Play a friend on the same Wi-Fi
 
@@ -96,6 +103,7 @@ src/net/
   rooms.ts      rooms, seats, tokens, the server-side clock and the shot and next-round flow
   feed.ts       turns engine events into the public feed and the latest shot
   limits.ts     simple per-address rate limiter
+  clientip.ts   who a request is from behind a host's proxy, for the limits only (tested)
   *.test.ts     tests for all of the above (privacy, spoofing, limits, timers)
 src/table3d/
   layout.ts     the table as plain numbers: where things sit, how dice, hands, cards and glasses move (tested)
@@ -109,7 +117,7 @@ src/audio/
   music.ts      the lounge-jazz loop as plain data: chords, bass line, tune, drums (tested)
   cues.ts       which sound goes with which public event, and when (tested, no speaker needed)
   synth.ts      the sounds themselves, built from oscillators and noise
-  engine.ts     the Web Audio graph, the music scheduler, the ambience, unlocking on the first click
+  engine.ts     the Web Audio graph, the music scheduler, unlocking on the first click
   panel.ts      the Sound button and its box of sliders
 src/ui/
   main.ts       starts the page: lobby, bot game or online game
@@ -127,7 +135,10 @@ web/            index.html, styles.css and the bundled font, copied into dist/ b
 scripts/
   build.mjs     compiles src/ to dist/ with TypeScript, and copies the two three.js files and its license into dist/vendor
   server.mjs    the game server: serves dist/ and runs rooms for two players (Node's own http, no packages)
+  smoke.mjs     checks a running game, local or live: headers, private files, other websites refused, a game can start
   safety-check.mjs   dependency safety check
+render.yaml     the free Render setup used by DEPLOY.md
+DEPLOY.md       how to put the game online for free
 RULES.md        the rules as the engine implements them
 SECURITY.md     safety, cost and legal rules
 ASSETS.md       log of every art/sound/font asset and its license

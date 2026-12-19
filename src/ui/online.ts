@@ -19,6 +19,7 @@ export class OnlineGame implements GameApi {
   private source: EventSource | undefined;
   private offline = false;
   private ended = false;
+  private awake: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     private readonly session: Session,
@@ -31,6 +32,9 @@ export class OnlineGame implements GameApi {
     const query = `room=${encodeURIComponent(this.session.room)}&token=${encodeURIComponent(this.session.token)}`;
     const source = new EventSource(`/api/events?${query}`);
     this.source = source;
+    // A free host puts a game to sleep after fifteen quiet minutes. While a room is open, one tiny request every
+    // four minutes tells it people are still here. It carries nothing and stops when the room does.
+    this.awake = setInterval(() => void fetch('/healthz', { cache: 'no-store' }).catch(() => undefined), 4 * 60_000);
     source.onopen = () => {
       this.offline = false;
       this.onChange();
@@ -73,6 +77,7 @@ export class OnlineGame implements GameApi {
     if (this.ended) return;
     this.ended = true;
     this.source?.close();
+    clearInterval(this.awake);
     this.onEnded(reason);
   }
 
@@ -140,6 +145,7 @@ export class OnlineGame implements GameApi {
   stop(): void {
     this.ended = true;
     this.source?.close();
+    clearInterval(this.awake);
   }
 
   private async send(path: string, body: Record<string, unknown>): Promise<void> {

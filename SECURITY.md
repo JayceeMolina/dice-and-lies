@@ -20,14 +20,29 @@ This is a checklist, not legal advice. Get a lawyer's review before any commerci
 Playing a friend needs a small server. It uses only Node's built-in `http` module (no extra packages) and these rules:
 
 - **Local by default.** `npm run play` listens on `127.0.0.1`, so only your own computer can reach it. `npm run play:lan` (`--lan`) listens on all network interfaces so a phone on the same Wi-Fi can join. That means **anyone on that network can open the page and join an open room**, so use it only on a network you trust, and stop it when you are done.
-- **Host header allowlist.** Requests must name `localhost`, a `.local` name or a plain IP address. Anything else gets 421. This blocks DNS-rebinding attacks, where a website tries to talk to a server on your own computer.
-- **Same-origin only.** API calls must come from the page the server itself served (`Sec-Fetch-Site` and `Origin` are checked), must be JSON, and are limited to 4 KB. Other websites cannot drive your game server from your browser.
+- **Host header allowlist.** On your own computer, requests must name `localhost`, a `.local` name or a plain IP address. Anything else gets 421. This blocks DNS-rebinding attacks, where a website tries to talk to a server on your own computer. On a public host (`--public`) only the names in `ALLOWED_HOSTS` (Render's own name is added by itself) are answered.
+- **Same-origin only.** API calls must come from the page the server itself served (`Sec-Fetch-Site` and `Origin` are checked, over http or https), must be JSON, and are limited to 4 KB (a bigger one gets a 413). Other websites cannot drive your game server from your browser.
 - **Nothing is trusted from the client.** Every field of every message is rebuilt from known fields only. The seat a player acts as comes from their secret token, never from the message. Players cannot send `timeout` or `nextRound`, and only the round's loser can spin the roulette.
 - **Tokens.** Each player gets a 128-bit random token when they create or join a room. It is compared in constant time and is kept only in that browser tab's session storage. Room codes are 4 letters (without I and O), so they are for finding a friend, not for security: the token is what protects a seat.
-- **Limits.** 240 requests per minute per address, 12 room creates or joins per minute, 8 open connections per address, 100 rooms at once, 10 minutes for an empty room, 3 hours at most for any room.
+- **Limits.** Per visitor: 240 requests a minute, 12 room creates or joins a minute, 6 new rooms in 10 minutes, 6 wrong room codes a minute, 8 open connections. For the whole server: 3000 requests a minute, 60 wrong room codes a minute, 300 open connections, 100 rooms at once. An empty room lasts 10 minutes and any room 3 hours at most. A stranger finding a room by guessing its code is therefore slow even from many addresses: with 24 letters there are about 330,000 codes, and the server answers the same way for "no such game" and "already full".
 - **Names are text only.** Names are cleaned (control and invisible characters removed, 16 characters at most) and always drawn as plain text, never as HTML.
-- **Static files.** Only files in `dist/` with known extensions are served, paths are checked against traversal, and the server's own code is never served. Responses carry a Content Security Policy (including `frame-ancestors 'none'`), `X-Frame-Options: DENY` and `nosniff`.
+- **Static files.** Only files in `dist/` with known extensions are served, paths are checked against traversal, and the server's own code is never served. Responses carry a Content Security Policy (including `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer` and a Permissions-Policy that switches off camera, microphone, location and the rest. Files are compressed once, kept in memory and checked for changes (ETag), so a new version is never missed.
 - **Storage.** The browser keeps your name and picture in local storage and the current room in session storage. Nothing is sent anywhere except to the game server you opened.
+
+## 2b. On the internet (`npm run start:public`, see `DEPLOY.md`)
+
+Putting the server on the internet changes who can reach it, so it runs in a stricter mode (`--public`) and the free host does the HTTPS.
+
+- **Nothing runs on your computer.** The game runs on the host (Render's free plan). No port on your computer is opened, no tunnel or extra program is installed, and nothing needs your router.
+- **Free and capped.** The host's plan is written into `render.yaml` as `plan: free`. Do not add a payment method: without one, the host pauses the game at its free limits rather than charging.
+- **HTTPS.** The host terminates it. When a request arrived over https the game adds `Strict-Transport-Security`, so browsers refuse to talk to it over plain http afterwards.
+- **Who is asking.** Behind a proxy every connection comes from the proxy, so the real visitor is read from a header the host's front door sets (`CLIENT_IP_HEADER`), or from the entry in `X-Forwarded-For` that many proxies from the end (`TRUST_PROXY_HOPS`), never from the start of that list, which a visitor can write. That address is used only as a key for counting requests (`src/net/clientip.ts`, tested). It is kept in memory for up to ten minutes, never written to disk or a log, and never shown. IPv6 visitors are counted per /64, because one connection comes with a whole block of addresses.
+- **If the setting is wrong it fails safely.** The server-wide limits above still hold, so nobody can flood it by changing the header. The first request writes one log line that counts the entries it saw, without any address, so the setting can be checked against the host.
+- **A health check** at `/healthz` answers `ok` and nothing else.
+- **Server-wide caps** protect the free instance's small memory: 100 rooms, 300 open connections, 4 KB messages.
+- **Open rooms.** Anyone who has the link and a room's code can join it, so the code is only shared with a friend. Wrong guesses are slowed down (see Limits). There is no chat, no free text beyond a 16-character name drawn as plain text, and no files or images can be sent.
+- **Updates.** A push to `main` goes live by itself. Only people with push access to the repository can change what runs. Turn **Auto-Deploy** off on the host if you want to decide each time.
+- **Checking it.** `npm run check:server -- https://your-link` tests a running game: headers, that private files and traversal paths are refused, that another website's requests are refused, that oversized and malformed requests are refused, and that a game can start and end.
 
 ## 3. The 3D table (three.js)
 
@@ -45,7 +60,7 @@ three.js is the only library that ships in the game. It was vetted before it was
 
 All sound is made by the page itself, so it adds no package, no file and no connection.
 
-- **No audio files, no libraries:** `src/audio/` uses the browser's own Web Audio API. Music, effects and ambience are generated from oscillators and noise, so nothing is downloaded, nothing is licensed and the Content Security Policy is unchanged (`default-src 'none'`, `script-src 'self'`).
+- **No audio files, no libraries:** `src/audio/` uses the browser's own Web Audio API. Music and effects are generated from oscillators and noise, so nothing is downloaded, nothing is licensed and the Content Security Policy is unchanged (`default-src 'none'`, `script-src 'self'`).
 - **Only what the screen shows:** which sound plays is worked out from the same public match view, feed and shot that the page draws (`cues.ts`). A hidden die or a face-down card makes no different sound, so the audio cannot give a hand away.
 - **Waits for you:** nothing plays until the first click or key press, and the audio is paused while the tab is hidden. Browsers require this, and it also means a page cannot start making noise by itself.
 - **One small saved setting:** the sliders and mutes are kept in this browser's `localStorage` under `dal-sound`. It holds numbers and true/false values only. Each value is checked when it is read: anything that is not a number or true/false (a hand-edited or damaged value) is ignored and that setting keeps its default, and numbers are clamped to 0 to 1.
@@ -57,6 +72,7 @@ All sound is made by the page itself, so it adds no package, no file and no conn
 npm run check:safe   # lockfile in sync, exact pins, official source, integrity hashes, allowed licenses, no unreviewed install scripts, no known vulnerabilities
 npm test             # game rules
 npm run typecheck    # code errors
+npm run check:server # a running game, here or live: npm run check:server -- https://your-link
 ```
 
 Run `npm run check:safe` after any package change. If it fails, do not ignore it: tell Claude what it printed.
@@ -87,5 +103,5 @@ Run `npm run check:safe` after any package change. If it fails, do not ignore it
 - **No real gambling:** Drink Roulette is fictional. There is no real money, no prizes, no purchases of random items, and no way to cash out. Adding any of these changes the legal picture completely.
 - **Age ratings:** the game shows cartoon shot glasses and a chance-based "passing out" mechanic. App stores may rate alcohol and simulated gambling themes higher, and some will not allow it in a game aimed at children. Keep the art cartoonish, never show real brands or real drinking, and check each store's rating questionnaire before publishing.
 - **The name:** "Dice & Lies" needs a trademark search before any public release. Similar names exist. The old working name "LUCKBOUND" is retired and should not appear anywhere.
-- **Online play:** collecting player accounts, chat or analytics brings privacy law (GDPR, COPPA for children). Collect the minimum. Today there are no accounts and nothing is stored on the server after a room closes. Decide this again before putting a server on the internet.
+- **Online play:** collecting player accounts, chat or analytics brings privacy law (GDPR, COPPA for children). Collect the minimum. There are no accounts, no chat, no analytics and no cookies, and a room's name, picture and code are kept in memory only until it closes. The host keeps its own ordinary server logs, which can include addresses, under its policy, so name it in any privacy notice. Before sharing the link beyond friends, add a short privacy note and think about whether children may play: a game with simulated drinking and chance-based "passing out" can be rated older than 13 or 16 in some places.
 - **Project license:** `package.json` says `UNLICENSED`, meaning nobody else may reuse the code. Change it deliberately if you open-source later.
