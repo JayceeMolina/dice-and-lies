@@ -50,6 +50,19 @@ It is a picture of the same game: it is drawn only from what the page already sh
 
 Everything is built in code (boxes, cylinders and pixel textures drawn on a canvas) with three.js, which is bundled with the game. No models, images or sounds are downloaded.
 
+### Sound
+
+There is a **Sound** button in the header (and at the top of the first screen). It opens four sliders, each with its own mute button:
+
+- **Master** moves everything.
+- **Music** is a calm lounge-jazz loop: a walking bass, a soft electric piano, a vibraphone and brushed drums, eight bars that repeat. It gets a little tenser, with a faint heartbeat under it, as a player's tolerance runs low.
+- **Sound effects** are the dice rattling and landing, the chip, cards flipping and settling, the glass clinking, the gulps, a glass tipping over, and a short sting when a round is won or lost. They come from what is on the table, so you hear your opponent's moves too, panned a little to their side, in bot games and online.
+- **Bar ambience** is a low murmur of the room, a crackling candle and a far-off clink.
+
+Nothing plays until your first click or key press, because browsers do not allow it sooner. Sound stops while the tab is hidden. Your settings are saved in this browser only. If your system is set to "reduce motion", the music starts muted (you can turn it on). The sounds also tell you nothing the screen does not: they are made from the same public information, so hidden dice and face-down cards stay silent about what they are.
+
+Every sound is **made by the page itself** (Web Audio oscillators and filtered noise, in `src/audio/`). There are no sound files, samples or downloads, so there is nothing to license, and the tune and the drum pattern were written for this project.
+
 ### Play a friend on the same Wi-Fi
 
 1. On the computer, run `npm run play:lan`. It prints one or more addresses, such as `http://192.168.1.20:5173`.
@@ -91,6 +104,13 @@ src/table3d/
   hands.ts      the two blocky hands and their arms
   textures.ts   every texture, drawn on a canvas in code
   stage.ts      puts the canvas on the page, loads the scene late, falls back to the flat table
+src/audio/
+  settings.ts   the sliders and mute switches: defaults, checking what was saved, gain maths (tested)
+  music.ts      the lounge-jazz loop as plain data: chords, bass line, tune, drums (tested)
+  cues.ts       which sound goes with which public event, and when (tested, no speaker needed)
+  synth.ts      the sounds themselves, built from oscillators and noise
+  engine.ts     the Web Audio graph, the music scheduler, the ambience, unlocking on the first click
+  panel.ts      the Sound button and its box of sliders
 src/ui/
   main.ts       starts the page: lobby, bot game or online game
   lobby.ts      name, picture, host or join by code, the waiting screen

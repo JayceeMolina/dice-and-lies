@@ -7,6 +7,8 @@ import { OnlineGame } from './online';
 import type { Profile } from '../net/protocol';
 import { freshUi, render } from './view';
 import { releaseStage, whenTable3dChanges } from '../table3d/stage';
+import { installSound } from '../audio/engine';
+import { holdSoundFocus } from '../audio/panel';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing #app element.');
@@ -33,6 +35,7 @@ const tick = (): void => {
 
 const draw = (): void => {
   const target = root;
+  const keepFocus = holdSoundFocus();
   if (mode.kind === 'lobby') {
     lobby.info = info;
     renderLobby(target, lobby, { playBot: startBot, host: startHosting, join: startJoining });
@@ -45,6 +48,7 @@ const draw = (): void => {
   } else {
     render(target, mode.game, ui, draw);
   }
+  keepFocus();
   tick();
 };
 
@@ -119,6 +123,7 @@ async function startJoining(code: string, profile: Profile): Promise<void> {
 }
 
 mountGuide();
+installSound();
 whenTable3dChanges(draw);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && guideIsOpen()) {

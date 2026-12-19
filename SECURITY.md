@@ -41,6 +41,16 @@ three.js is the only library that ships in the game. It was vetted before it was
 - **If it fails:** a browser without WebGL, a lost graphics context, or the player's own switch simply leaves the flat table. The 3D code is only fetched when a game starts. It runs at a low internal resolution and only draws when something moves.
 - **Updating it:** treat a three.js update like any other package. Let Dependabot propose it, wait the 7 days, read the changelog, run `npm ci` and `npm run check:safe`, and look at the table in a browser before merging.
 
+## 3b. Sound
+
+All sound is made by the page itself, so it adds no package, no file and no connection.
+
+- **No audio files, no libraries:** `src/audio/` uses the browser's own Web Audio API. Music, effects and ambience are generated from oscillators and noise, so nothing is downloaded, nothing is licensed and the Content Security Policy is unchanged (`default-src 'none'`, `script-src 'self'`).
+- **Only what the screen shows:** which sound plays is worked out from the same public match view, feed and shot that the page draws (`cues.ts`). A hidden die or a face-down card makes no different sound, so the audio cannot give a hand away.
+- **Waits for you:** nothing plays until the first click or key press, and the audio is paused while the tab is hidden. Browsers require this, and it also means a page cannot start making noise by itself.
+- **One small saved setting:** the sliders and mutes are kept in this browser's `localStorage` under `dal-sound`. It holds numbers and true/false values only. Each value is checked when it is read: anything that is not a number or true/false (a hand-edited or damaged value) is ignored and that setting keeps its default, and numbers are clamped to 0 to 1.
+- **Volume is bounded:** every level is clamped to 0 to 1, there is one master gain, and all of it passes through a compressor before the speakers, so no setting can make it painfully loud.
+
 ## 4. Checks you can run
 
 ```bash

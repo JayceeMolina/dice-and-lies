@@ -325,3 +325,20 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .whoami { display: flex; align-items: center; gap: .8rem; font: 700 1.6rem var(--pixel); }
 .room-code { margin: .2rem 0 1rem; font: 400 4.2rem/1 var(--pixel); letter-spacing: .2em; color: var(--amber); text-shadow: 4px 4px 0 var(--ink); }
 .lan ul { margin: .2rem 0 .8rem; padding-left: 1.2rem; font-family: ui-monospace, monospace; }
+
+/* Sound panel: a button that opens a box of sliders. It sits in the header, and at the top of the first screen. */
+.sound { position: relative; }
+.snd-box { position: absolute; left: 0; top: calc(100% + .6rem); z-index: 30; width: min(21rem, calc(100vw - 2rem)); padding: .9rem 1rem 1rem; background: var(--plum); border: 3px solid var(--edge); border-radius: 10px; box-shadow: 0 6px 0 var(--ink), 0 14px 30px rgba(0, 0, 0, .5); }
+.snd-box[hidden] { display: none; }
+.snd-title { margin: 0 0 .5rem; font: 400 1.5rem var(--pixel); color: var(--amber); }
+.snd-note { margin: .7rem 0 0; font-size: .85rem; }
+.snd-row { display: grid; grid-template-columns: 6.6rem 1fr 4.4rem; align-items: center; gap: .6rem; padding: .25rem 0; }
+.snd-row label { color: var(--text); }
+.snd-row input[type="range"] { width: 100%; min-width: 0; height: 1.9rem; accent-color: var(--amber); cursor: pointer; }
+.snd-row.is-muted label, .snd-row.is-muted input { opacity: .5; }
+.snd-row .mute { padding: .2rem .4rem; font-size: .95rem; }
+.snd-row .mute.is-muted { background: var(--cranberry); border-color: var(--ink); color: var(--cream); }
+.lobby-tools { display: flex; justify-content: flex-end; }
+.lobby-tools .snd-box { left: auto; right: 0; }
+@media (max-width: 700px) { .snd-box, .lobby-tools .snd-box { position: fixed; left: 1rem; right: 1rem; top: 4.5rem; width: auto; max-width: 24rem; } }
+@media (max-width: 520px) { .snd-box, .lobby-tools .snd-box { max-width: none; } .snd-row { grid-template-columns: 5.6rem 1fr 4.2rem; } }

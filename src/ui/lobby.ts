@@ -2,6 +2,7 @@ import { AVATAR_COUNT, NAME_MAX, ROOM_ALPHABET, ROOM_CODE_LENGTH, cleanName, typ
 import { loadProfile, saveProfile, type ServerInfo } from './api';
 import { h } from './dom';
 import { avatarSprite, glassSprite } from './sprites';
+import { soundPanel } from '../audio/panel';
 
 export interface LobbyActions {
   playBot(): void;
@@ -102,6 +103,7 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
     h(
       'main',
       { class: 'lobby' },
+      h('div', { class: 'lobby-tools' }, soundPanel()),
       h('h1', {}, glassSprite('full'), h('span', {}, 'Dice & Lies')),
       h('p', { class: 'tagline' }, 'Roll closest to the target. Bluff with hidden cards. Whoever loses the round takes a shot of Drink Roulette.'),
       h(
@@ -178,6 +180,7 @@ export function renderWaiting(root: HTMLElement, room: string, info: ServerInfo 
     h(
       'main',
       { class: 'lobby' },
+      h('div', { class: 'lobby-tools' }, soundPanel()),
       h('h1', {}, glassSprite('full'), h('span', {}, 'Dice & Lies')),
       h(
         'section',

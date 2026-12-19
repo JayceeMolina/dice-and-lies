@@ -12,6 +12,10 @@ import { odds, type FeedEntry } from './text';
 import { DRINK_MS } from '../table3d/layout';
 import type { Picker, Pickers } from '../table3d/scene';
 import { noteCardOrigin, setTable3d, stageFor, table3dBroken, table3dEnabled } from '../table3d/stage';
+import { sound } from '../audio/engine';
+import { cuesFor, type Heard } from '../audio/cues';
+import { soundPanel } from '../audio/panel';
+import { tensionFor } from '../audio/music';
 
 /** What you have selected on screen. Lives only in the browser, never in the engine. */
 export interface UiState {
@@ -93,6 +97,7 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
     pickers: pickersFor(ctx),
   });
   ctx.three = stage !== null;
+  soundStep(ctx, shot);
 
   root.replaceChildren(
     h(
@@ -112,6 +117,7 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
             { class: 'ghost', title: 'Show or hide the 3D table', onclick: () => { setTable3d(!table3dEnabled()); refresh(); } },
             table3dEnabled() ? '3D table: on' : '3D table: off',
           ),
+      soundPanel(),
       online ? h('span', { class: 'room-chip', title: 'Room code' }, `Room ${online.room}`) : null,
       online
         ? h('button', { class: 'ghost', onclick: online.leave }, 'Leave game')
@@ -130,6 +136,40 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
       ),
     ),
   );
+}
+
+// ------------------------------------------------------------------- sound
+
+/** What has been heard so far of the game on screen. Starts afresh when the game is left or a new match begins. */
+let heard: Heard | null = null;
+let heardGame: unknown = null;
+
+/** Plays whatever is new on the table since the screen was last drawn. Only public information goes in. */
+function soundStep(ctx: Ctx, shot: Shot | null): void {
+  const { v, game, ui } = ctx;
+  // A different game starts the listening again. (A rematch in the same game is spotted by the numbers going back.)
+  if (heardGame !== game) {
+    heardGame = game;
+    heard = null;
+  }
+  const result = cuesFor(heard, {
+    round: v.round,
+    you: ctx.you,
+    myTurn: ctx.myTurn,
+    feed: game.feed,
+    shot: shot ? { id: shot.id, player: shot.player, eliminated: shot.eliminated } : null,
+    shotElapsed: shot && ui.shotSeen === shot.id ? shotAge(ui) : null,
+    maxLosses: Math.max(v.me.losses, v.opponent.losses),
+  });
+  heard = result.heard;
+  sound.setTension(tensionFor(Math.max(v.me.losses, v.opponent.losses)));
+  sound.playAll(result.cues);
+}
+
+/** How long ago the shot began, in ms, or null once its animation is over. */
+function shotAge(ui: UiState): number | null {
+  const el = Date.now() - ui.shotStart;
+  return el < SHOT_ANIM_MS ? el : null;
 }
 
 // ------------------------------------------------------------------- dice
