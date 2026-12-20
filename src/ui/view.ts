@@ -1,6 +1,7 @@
 import { CARD_DEFS } from '../engine/cards';
 import { lossesToChance } from '../engine/config';
 import type { Action, Card, CardCategory, CardName, CardParams, MatchView, PlayerId } from '../engine/types';
+import { GRACE_MS } from '../net/protocol';
 import { recallShot, rememberShot } from './api';
 import { CATEGORY_LABELS, inputsFor } from './cardInputs';
 import { h, type Child } from './dom';
@@ -650,6 +651,13 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
 
 // ----------------------------------------------------------------- centre
 
+/** "2 minutes", "40 seconds": a rough wait for people, rounded up. */
+function waitText(ms: number): string {
+  const seconds = Math.max(1, Math.ceil(ms / 1000));
+  if (seconds >= 90) return `${Math.round(seconds / 60)} minutes`;
+  return `${Math.ceil(seconds / 10) * 10} seconds`;
+}
+
 function timer(): HTMLElement {
   return h('div', { class: 'timer', id: 'timer' }, h('i'));
 }
@@ -763,9 +771,23 @@ function status(ctx: Ctx): HTMLElement {
   }
 
   if (game.error) body.push(h('p', { class: 'error' }, game.error));
-  if (game.online?.offline) body.push(h('p', { class: 'error' }, 'Connection lost. Trying to reconnect…'));
-  if (game.online && game.online.opponent && !game.online.opponent.connected) {
-    body.push(h('p', { class: 'muted' }, `${ctx.oppName} is disconnected. The turn clock keeps running.`));
+  const online = game.online;
+  if (online?.offline) {
+    body.push(
+      h('p', { class: 'error' }, 'Connection lost. Reconnecting…'),
+      h('p', { class: 'muted' }, `If the game is waiting on you, it holds the clock for up to ${waitText(GRACE_MS)} in total this match.`),
+      h('div', { class: 'btns left' }, h('button', { onclick: () => online.retryNow() }, 'Retry now')),
+    );
+  }
+  if (online && online.opponent && !online.opponent.connected) {
+    const v = ctx.v;
+    const waitingOnThem = v.waitingOnResponse ? v.respond === null : v.active !== ctx.you;
+    const text = online.hold?.opponent
+      ? `${ctx.oppName} lost their connection. The clock is paused while they reconnect, for up to ${waitText(online.hold.msLeft)}.`
+      : waitingOnThem && v.phase !== 'roulette' && v.phase !== 'betweenRounds' && v.phase !== 'matchOver'
+        ? `${ctx.oppName} is disconnected, and their reconnecting time is used up, so the clock is running.`
+        : `${ctx.oppName} is disconnected.`;
+    body.push(h('p', { class: 'muted' }, text));
   }
   const box = h('div', { class: alert ? 'status alert' : 'status' }, ...body);
   // Lets a redraw in the middle of the shot animation carry on from where it was.

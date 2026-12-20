@@ -126,6 +126,8 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .btns { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; }
 .timer { height: .5rem; background: var(--ink); border-radius: 3px; overflow: hidden; margin: .4rem 0 .8rem; }
 .timer i { display: block; height: 100%; width: 100%; background: var(--amber); }
+/* The server holds the clock while a player reconnects: the bar stays where it is and goes quiet. */
+.timer.held i { opacity: .45; background-image: repeating-linear-gradient(90deg, transparent 0 6px, rgba(0,0,0,.35) 6px 9px); }
 .result table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .result th, .result td { padding: .3rem .5rem; border-bottom: 2px solid #2a1840; text-align: left; }
 .result { overflow-x: auto; }
@@ -300,7 +302,10 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
   .die { width: 3rem; height: 3rem; }
   .shots { margin-left: 0; }
   .lobby h1 { font-size: 2.2rem; }
-  .room-code { font-size: 3.2rem; }
+  .field.invite { font-size: .95rem; max-width: 22rem; flex: 1 1 12rem; text-overflow: ellipsis; }
+.invite-box { margin: 0 0 .8rem; }
+.rejoin h2 { margin-top: 0; }
+.room-code { font-size: 3.2rem; }
   .top h1 { font-size: 1.5rem; }
 }
 

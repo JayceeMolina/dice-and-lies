@@ -84,7 +84,7 @@ const baseHeaders = {
   'x-frame-options': 'DENY',
   'cross-origin-opener-policy': 'same-origin',
   'cross-origin-resource-policy': 'same-origin',
-  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=()',
   'cache-control': 'no-store',
 };
 
@@ -241,9 +241,10 @@ function events(req, res, url, address) {
   }
   streams.set(address, open + 1);
   streamsOpen++;
+  // A real message, not a comment: the page can see it, so it can tell a quiet game from a connection that died.
   const beat = setInterval(() => {
-    if (live()) res.write(': keep-alive\n\n');
-  }, 15_000);
+    if (live()) res.write('data: {"type":"ping"}\n\n');
+  }, 10_000);
   req.on('close', () => {
     clearInterval(beat);
     detach();

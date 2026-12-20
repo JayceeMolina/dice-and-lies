@@ -1,4 +1,4 @@
-import type { Profile } from '../net/protocol';
+import { cleanRoomCode, type Profile } from '../net/protocol';
 
 /** The little web API the server offers. Every call goes to the page's own origin and nowhere else. */
 
@@ -16,18 +16,26 @@ export interface ServerInfo {
   public: boolean;
 }
 
+/** A request that gets no answer for this long is given up on, so a dead connection cannot leave the page waiting. */
+const REQUEST_TIMEOUT_MS = 10_000;
+
 export async function post(path: string, body: unknown): Promise<{ ok: boolean; error?: string } & Record<string, unknown>> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), REQUEST_TIMEOUT_MS);
   try {
     const response = await fetch(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      signal: stop.signal,
     });
     const data = (await response.json()) as { ok?: boolean; error?: string } & Record<string, unknown>;
     if (!response.ok && !data.error) return { ok: false, error: 'The server said no.' };
     return { ok: data.ok === true, ...data };
   } catch {
     return { ok: false, unreachable: true, error: 'Cannot reach the game server. Is it still running?' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -54,9 +62,16 @@ export async function joinRoom(code: string, profile: Profile): Promise<{ sessio
 }
 
 const SESSION_KEY = 'dal-session';
+const LAST_KEY = 'dal-last';
 const PROFILE_KEY = 'dal-profile';
+/** A room is closed by the server after three hours, so a remembered one is not worth offering for longer. */
+const LAST_GAME_MS = 3 * 60 * 60_000;
 
-/** Browser storage can be missing or blocked, so every read and write is allowed to fail quietly. */
+/**
+ * Browser storage can be missing or blocked, so every read and write is allowed to fail quietly.
+ * The seat is kept in two places: in this tab (a refresh picks the game straight back up) and in the browser (so
+ * closing the tab, or the phone shutting the browser down, still leaves a way back in from the lobby).
+ */
 export function saveSession(session: Session | null): void {
   try {
     if (session) sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
@@ -64,6 +79,54 @@ export function saveSession(session: Session | null): void {
   } catch {
     // Not saved. The game still works, it just cannot resume after a refresh.
   }
+  try {
+    if (session) localStorage.setItem(LAST_KEY, JSON.stringify({ ...session, saved: Date.now() }));
+  } catch {
+    // Not saved. The lobby just will not offer to rejoin.
+  }
+}
+
+/** Forgets the game everywhere: it ended, or the player chose to walk away from it. */
+export function forgetGame(): void {
+  saveSession(null);
+  try {
+    localStorage.removeItem(LAST_KEY);
+  } catch {
+    // Nothing to forget.
+  }
+}
+
+/** The most recent game this browser was in, if it is recent enough to still exist. Not checked with the server. */
+export function lastGame(now = Date.now()): Session | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as { room?: unknown; token?: unknown; saved?: unknown } | null;
+    if (!raw || typeof raw.room !== 'string' || typeof raw.token !== 'string' || typeof raw.saved !== 'number') return null;
+    if (raw.saved > now + 60_000 || now - raw.saved > LAST_GAME_MS) return null;
+    return { room: raw.room, token: raw.token };
+  } catch {
+    return null;
+  }
+}
+
+/** Asks the server whether a remembered game is still open. Null when it cannot tell (offline), so nothing is lost. */
+export async function stillOpen(session: Session): Promise<boolean | null> {
+  const r = await post('/api/ticket', { room: session.room, token: session.token });
+  if (r.ok) return true;
+  return r.gone === true ? false : null;
+}
+
+/** The room code from an invite link's `#join=ABCD`, which never leaves the browser. Null when there is none. */
+export function inviteFromAddress(hash: string): string | null {
+  const m = /^#join=([A-Za-z]{4})$/.exec(hash);
+  return m ? cleanRoomCode(m[1]) : null;
+}
+
+/** The link to send a friend, or null when the address the host sees is not one a friend can open. */
+export function inviteLink(info: ServerInfo | null, room: string, origin: string): string | null {
+  if (!info) return null;
+  if (info.public) return `${origin}/#join=${room}`;
+  if (info.lan && info.addresses.length > 0) return `${info.addresses[0]}/#join=${room}`;
+  return null;
 }
 
 export function loadSession(): Session | null {

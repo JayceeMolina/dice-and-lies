@@ -1,5 +1,5 @@
 import { AVATAR_COUNT, NAME_MAX, ROOM_ALPHABET, ROOM_CODE_LENGTH, cleanName, type Profile } from '../net/protocol';
-import { loadProfile, saveProfile, type ServerInfo } from './api';
+import { loadProfile, saveProfile, type ServerInfo, type Session } from './api';
 import { h } from './dom';
 import { avatarSprite, glassSprite } from './sprites';
 import { soundPanel } from '../audio/panel';
@@ -8,6 +8,10 @@ export interface LobbyActions {
   playBot(): void;
   host(profile: Profile): void;
   join(code: string, profile: Profile): void;
+  /** Go back into the game this browser was in before the page was closed. */
+  rejoin(): void;
+  /** Forget that game. */
+  forget(): void;
 }
 
 export interface LobbyState {
@@ -15,6 +19,10 @@ export interface LobbyState {
   /** A message to show, such as why the last game closed or why joining failed. */
   message: string;
   busy: boolean;
+  /** A game this browser was in that is still open on the server, offered as "Rejoin". */
+  rejoin: Session | null;
+  /** A room code from an invite link, to fill into the join box. */
+  invite: string | null;
 }
 
 const NAMES = ['Dealer', 'Lucky', 'Ace', 'Bluff', 'Nova', 'Pip', 'Mara', 'Rook'];
@@ -49,6 +57,7 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
   codeInput.spellcheck = false;
   codeInput.id = 'code';
   codeInput.className = 'field code';
+  if (state.invite) codeInput.value = state.invite;
   codeInput.addEventListener('input', () => {
     const letters = new Set(ROOM_ALPHABET);
     codeInput.value = Array.from(codeInput.value.toUpperCase())
@@ -105,6 +114,20 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
       { class: 'lobby' },
       h('div', { class: 'lobby-tools' }, soundPanel()),
       h('h1', {}, glassSprite('full'), h('span', {}, 'Dice & Lies')),
+      state.rejoin
+        ? h(
+            'section',
+            { class: 'status alert rejoin' },
+            h('h2', {}, `Your game ${state.rejoin.room} is still open`),
+            h('p', { class: 'muted' }, 'You left it without finishing. Pick up where you stopped.'),
+            h(
+              'div',
+              { class: 'btns left' },
+              h('button', { class: 'primary', disabled: state.busy, onclick: () => actions.rejoin() }, 'Rejoin the game'),
+              h('button', { class: 'ghost', onclick: () => actions.forget() }, 'Forget it'),
+            ),
+          )
+        : null,
       h('p', { class: 'tagline' }, 'Roll closest to the target. Bluff with hidden cards. Whoever loses the round takes a shot of Drink Roulette.'),
       h(
         'section',
@@ -127,7 +150,9 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
               'div',
               { class: 'friend' },
               h('div', { class: 'btns left' }, h('button', { class: 'primary', disabled: state.busy, onclick: withProfile((p) => actions.host(p)) }, 'Host a game')),
-              h('p', { class: 'muted' }, 'or join with a 4-letter code:'),
+              state.invite
+                ? h('p', { class: 'muted' }, `You were invited to game ${state.invite}. Check your name, then join.`)
+                : h('p', { class: 'muted' }, 'or join with a 4-letter code:'),
               h(
                 'div',
                 { class: 'btns left' },
@@ -135,6 +160,7 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
                 h(
                   'button',
                   {
+                    class: state.invite ? 'primary' : '',
                     disabled: state.busy,
                     onclick: withProfile((p) => {
                       if (codeInput.value.length !== ROOM_CODE_LENGTH) {
@@ -175,7 +201,8 @@ function lanHelp(info: ServerInfo | null) {
 }
 
 /** How a friend gets to this game, which depends on where the server is running. */
-function joinHelp(info: ServerInfo | null) {
+function joinHelp(info: ServerInfo | null, hasLink: boolean) {
+  if (hasLink) return h('p', { class: 'muted' }, 'Or they can open the game themselves, choose Join and type the code.');
   if (info?.public) {
     return h('div', { class: 'lan' }, h('p', { class: 'muted' }, 'They open this link, then choose Join and type the code:'), h('ul', {}, h('li', {}, location.origin)));
   }
@@ -186,7 +213,7 @@ function joinHelp(info: ServerInfo | null) {
 }
 
 /** Shown while the host waits for a friend to join. */
-export function renderWaiting(root: HTMLElement, room: string, info: ServerInfo | null, name: string, avatar: number, cancel: () => void): void {
+export function renderWaiting(root: HTMLElement, room: string, info: ServerInfo | null, link: string | null, name: string, avatar: number, connection: { offline: boolean; retryNow(): void }, cancel: () => void): void {
   root.replaceChildren(
     h(
       'main',
@@ -199,10 +226,47 @@ export function renderWaiting(root: HTMLElement, room: string, info: ServerInfo 
         h('div', { class: 'whoami' }, h('span', { class: 'avatar' }, avatarSprite(avatar)), h('strong', {}, name)),
         h('p', { class: 'muted' }, 'Tell your friend this code:'),
         h('p', { class: 'room-code', label: `Room code ${room.split('').join(' ')}` }, room),
-        joinHelp(info),
+        link ? inviteBox(link) : null,
+        joinHelp(info, link !== null),
         h('p', { class: 'muted' }, 'Waiting for them to join…'),
-        h('div', { class: 'btns left' }, h('button', { class: 'ghost', onclick: cancel }, 'Cancel')),
+        connection.offline ? h('p', { class: 'error', live: true }, 'Connection lost. Reconnecting…') : null,
+        h(
+          'div',
+          { class: 'btns left' },
+          connection.offline ? h('button', { onclick: () => connection.retryNow() }, 'Retry now') : null,
+          h('button', { class: 'ghost', onclick: cancel }, 'Cancel'),
+        ),
       ),
     ),
   );
+}
+
+/**
+ * The invite link has the code after a `#`. A browser never sends that part to the server, so the code is not in any
+ * server log, and the link opens the lobby with the code already typed in.
+ */
+function inviteBox(link: string): HTMLElement {
+  const field = document.createElement('input');
+  field.type = 'text';
+  field.readOnly = true;
+  field.value = link;
+  field.className = 'field invite';
+  field.setAttribute('aria-label', 'Invite link');
+  field.addEventListener('focus', () => field.select());
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'primary';
+  button.textContent = 'Copy link';
+  let reset: ReturnType<typeof setTimeout> | undefined;
+  button.addEventListener('click', () => {
+    const done = (ok: boolean): void => {
+      button.textContent = ok ? 'Copied' : 'Press Ctrl+C to copy';
+      if (!ok) field.select();
+      clearTimeout(reset);
+      reset = setTimeout(() => (button.textContent = 'Copy link'), 2500);
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(link).then(() => done(true), () => done(false));
+    else done(false);
+  });
+  return h('div', { class: 'invite-box' }, h('p', { class: 'muted' }, 'Or send them this link:'), h('div', { class: 'btns left' }, field, button));
 }

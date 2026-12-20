@@ -25,6 +25,10 @@ export interface OnlineInfo {
   leave(): void;
   /** True while the connection to the server is down. */
   offline: boolean;
+  /** Set while the turn clock stands still because a player lost their connection. */
+  hold: { opponent: boolean; msLeft: number } | null;
+  /** Try to reconnect right now instead of waiting for the next automatic try. */
+  retryNow(): void;
 }
 
 /** The one thing the screen talks to, whether the opponent is the bot or another person. */

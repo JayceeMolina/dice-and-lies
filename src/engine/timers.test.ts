@@ -98,4 +98,52 @@ describe('MatchTimer (90 seconds per turn)', () => {
     expect(t.remainingMs()).toBeNull();
     t.stop();
   });
+
+  it('can be frozen and set going again, keeping what was left', () => {
+    const { m, t } = fresh();
+    const first = m.state.active;
+    vi.advanceTimersByTime(30_000);
+    t.setPaused(true);
+    expect(t.isPaused).toBe(true);
+    expect(t.remainingMs()).toBe(TURN_TIME_MS - 30_000);
+    vi.advanceTimersByTime(10 * TURN_TIME_MS);
+    expect(m.state.active).toBe(first);
+    expect(t.remainingMs()).toBe(TURN_TIME_MS - 30_000);
+    t.setPaused(true);
+    t.setPaused(false);
+    vi.advanceTimersByTime(TURN_TIME_MS - 30_000 - 1);
+    expect(m.state.active).toBe(first);
+    vi.advanceTimersByTime(1);
+    expect(m.state.active).not.toBe(first);
+    t.stop();
+  });
+
+  it('gives a new turn its full time while frozen, and starts it when released', () => {
+    const { m, t } = fresh();
+    const first = m.state.active;
+    vi.advanceTimersByTime(20_000);
+    t.setPaused(true);
+    must(m.dispatch({ type: 'pass', player: first }));
+    t.sync();
+    expect(t.remainingMs()).toBe(TURN_TIME_MS);
+    vi.advanceTimersByTime(5 * TURN_TIME_MS);
+    expect(m.state.active).not.toBe(first);
+    expect(m.state.phase).toBe('playing');
+    t.setPaused(false);
+    vi.advanceTimersByTime(TURN_TIME_MS - 1);
+    expect(m.state.phase).toBe('playing');
+    // Two passes in a row end the round, so a timeout here moves the game on to the shot.
+    vi.advanceTimersByTime(1);
+    expect(m.state.phase).not.toBe('playing');
+    t.stop();
+  });
+
+  it('shows no time while frozen on a screen that has no clock', () => {
+    const { m, t } = fresh();
+    t.setPaused(true);
+    m.state.phase = 'roulette';
+    t.sync();
+    expect(t.remainingMs()).toBeNull();
+    t.stop();
+  });
 });

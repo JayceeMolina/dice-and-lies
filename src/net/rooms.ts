@@ -7,6 +7,7 @@ import { FeedTracker } from './feed';
 import {
   ROOM_ALPHABET,
   ROOM_CODE_LENGTH,
+  GRACE_MS,
   cleanAction,
   cleanRoomCode,
   type PeerInfo,
@@ -28,7 +29,8 @@ export interface Sink {
   close(): void;
 }
 
-export type Outcome<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+/** `gone` is set when the room or the seat does not exist (any more), as opposed to a failure worth trying again. */
+export type Outcome<T = object> = ({ ok: true } & T) | { ok: false; error: string; gone?: true };
 
 /** Nobody has to wait forever on a player who walked away. */
 export const ROULETTE_STALL_MS = 30_000;
@@ -37,6 +39,7 @@ export const NEXT_ROUND_STALL_MS = 45_000;
 export const EMPTY_ROOM_MS = 10 * 60_000;
 export const MAX_ROOM_AGE_MS = 3 * 60 * 60_000;
 export const DEFAULT_MAX_ROOMS = 100;
+export { GRACE_MS };
 /**
  * A browser cannot put a header on a live connection, so the connection is opened with a ticket instead of the seat
  * token. A ticket works once, for a few seconds, and only for the seat it was made for, so a copy of one that ends
@@ -60,6 +63,10 @@ interface Room {
   ready: [boolean, boolean];
   stall: ReturnType<typeof setTimeout> | undefined;
   stallKey: string;
+  /** How much reconnecting time each seat has left this match. */
+  grace: [number, number];
+  /** The seat whose clock is standing still, since when, and the timer that gives the time back. */
+  hold: { seat: PlayerId; since: number; timer: ReturnType<typeof setTimeout> } | null;
   createdAt: number;
   /** When someone was last connected or did something. */
   lastActive: number;
@@ -130,6 +137,8 @@ export class Rooms {
       ready: [false, false],
       stall: undefined,
       stallKey: '',
+      grace: [GRACE_MS, GRACE_MS],
+      hold: null,
       createdAt: now,
       lastActive: now,
     });
@@ -154,7 +163,7 @@ export class Rooms {
   /** Trades a seat token for a one-use ticket to open the live connection with. */
   ticket(rawCode: unknown, token: unknown): Outcome<{ ticket: string }> {
     const found = this.find(rawCode, token);
-    if (!found) return { ok: false, error: 'This game is no longer available.' };
+    if (!found) return { ok: false, error: 'This game is no longer available.', gone: true };
     const now = this.now();
     if (this.tickets.size >= MAX_TICKETS) this.dropOldTickets(now);
     if (this.tickets.size >= MAX_TICKETS) return { ok: false, error: 'The server is busy. Try again in a moment.' };
@@ -183,12 +192,15 @@ export class Rooms {
   private listen(room: Room, seat: PlayerId, sink: Sink): () => void {
     room.seats[seat]!.sinks.add(sink);
     room.lastActive = this.now();
+    this.reviewClock(room);
     this.sendTo(room, seat, sink);
     this.broadcast(room);
     return () => {
       room.seats[seat]?.sinks.delete(sink);
       room.lastActive = this.now();
-      if (this.rooms.get(room.code) === room) this.broadcast(room);
+      if (this.rooms.get(room.code) !== room) return;
+      this.reviewClock(room);
+      this.broadcast(room);
     };
   }
 
@@ -273,6 +285,8 @@ export class Rooms {
   private startMatch(room: Room): void {
     room.clock?.stop();
     clearTimeout(room.stall);
+    this.releaseHold(room, false);
+    room.grace = [GRACE_MS, GRACE_MS];
     room.stallKey = '';
     room.ready = [false, false];
     const match = this.makeMatch();
@@ -285,6 +299,7 @@ export class Rooms {
     const s = match.state;
     room.tracker.absorb([{ type: 'roundStarted', round: s.round, target: s.target, first: s.firstPlayer }], s.round);
     room.clock.sync();
+    this.reviewClock(room);
   }
 
   private afterChange(room: Room, result: Result | null): void {
@@ -293,8 +308,51 @@ export class Rooms {
     if (result?.ok) room.tracker.absorb(result.events, match.state.round);
     room.lastActive = this.now();
     room.clock?.sync();
+    this.reviewClock(room);
     this.armStall(room);
     this.broadcast(room);
+  }
+
+  /** The seat the turn clock is waiting on: whoever must act now, or the defender while an attack waits for an answer. */
+  private waitingOn(room: Room): PlayerId | null {
+    const s = room.match?.state;
+    if (!s || !room.clock || room.clock.remainingMs() === null) return null;
+    if (s.phase === 'response' && s.pending) return s.pending.resolved.actor === 0 ? 1 : 0;
+    return s.active;
+  }
+
+  /**
+   * Freezes the turn clock while the player it is waiting on has no connection, and gives it back when they return or
+   * their reconnecting time for this match is used up. Call after anything that can change who is connected or whose
+   * turn it is.
+   */
+  private reviewClock(room: Room): void {
+    const clock = room.clock;
+    if (!clock || !room.seats[1]) return;
+    const seat = this.waitingOn(room);
+    const away = seat !== null && room.seats[seat]!.sinks.size === 0 && room.grace[seat] > 0;
+    if (room.hold && (!away || room.hold.seat !== seat)) this.releaseHold(room, true);
+    if (away && !room.hold && seat !== null) {
+      clock.setPaused(true);
+      const timer = setTimeout(() => {
+        // Their reconnecting time ran out: the clock starts again from where it stopped.
+        this.releaseHold(room, true);
+        room.grace[seat] = 0;
+        if (this.rooms.get(room.code) === room) this.broadcast(room);
+      }, room.grace[seat]);
+      (timer as { unref?: () => void }).unref?.();
+      room.hold = { seat, since: this.now(), timer };
+    }
+  }
+
+  /** Ends a hold on the clock. When `resume` is set the clock runs again; the time used is taken off that seat. */
+  private releaseHold(room: Room, resume: boolean): void {
+    const hold = room.hold;
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    room.hold = null;
+    room.grace[hold.seat] = Math.max(0, room.grace[hold.seat] - (this.now() - hold.since));
+    if (resume) room.clock?.setPaused(false);
   }
 
   /** Both players are ready: start the next round, or a fresh match after the last one. */
@@ -352,6 +410,7 @@ export class Rooms {
       shot: room.tracker.lastShot,
       msLeft: room.clock?.remainingMs() ?? null,
       span: TURN_TIME_MS,
+      hold: room.hold ? { seat: room.hold.seat, msLeft: Math.max(0, room.grace[room.hold.seat] - (this.now() - room.hold.since)) } : null,
       peers: [this.peer(room, 0), this.peer(room, 1)],
       ready: [...room.ready],
     };
@@ -384,6 +443,7 @@ export class Rooms {
   private close(room: Room, reason: string): void {
     room.clock?.stop();
     clearTimeout(room.stall);
+    this.releaseHold(room, false);
     this.rooms.delete(room.code);
     const text = JSON.stringify({ type: 'closed', reason } satisfies ServerMessage);
     for (const s of room.seats) {

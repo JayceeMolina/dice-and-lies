@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Match } from '../engine/match';
 import { cleanAction, cleanName, cleanProfile, cleanRoomCode } from './protocol';
 import { RateLimiter } from './limits';
-import { EMPTY_ROOM_MS, MAX_TICKETS, NEXT_ROUND_STALL_MS, ROULETTE_STALL_MS, Rooms, TICKET_MS, type Sink } from './rooms';
+import { EMPTY_ROOM_MS, GRACE_MS, MAX_TICKETS, NEXT_ROUND_STALL_MS, ROULETTE_STALL_MS, Rooms, TICKET_MS, type Sink } from './rooms';
 import type { ServerMessage, ServerState } from './protocol';
 
 const alice = { name: 'Alice', avatar: 1 };
@@ -310,5 +310,106 @@ describe('stream tickets', () => {
     clock += TICKET_MS + 1;
     expect(rooms.ticket(a.code, a.token).ok).toBe(true);
     rooms.sweep();
+  });
+});
+
+describe('the turn clock while someone is reconnecting', () => {
+  /** Two players, each with one connection that can be cut. */
+  function live() {
+    vi.useFakeTimers();
+    const rooms = new Rooms({ newMatch: () => new Match({ seed: 7 }) });
+    const a = rooms.create(alice);
+    if (!a.ok) throw new Error(a.error);
+    const b = rooms.join(a.code, bob);
+    if (!b.ok) throw new Error(b.error);
+    const sa = sink();
+    const sb = sink();
+    const cutA = rooms.attach(a.code, a.token, sa)!;
+    const cutB = rooms.attach(b.code, b.token, sb)!;
+    const active = lastState(sa).view.active;
+    const mover = active === 0 ? { cut: cutA, token: a.token, sink: sa } : { cut: cutB, token: b.token, sink: sb };
+    const waiter = active === 0 ? { cut: cutB, token: b.token, sink: sb } : { cut: cutA, token: a.token, sink: sa };
+    return { rooms, code: a.code, active, mover, waiter };
+  }
+
+  it('stands still while the player whose turn it is is away, and carries on when they are back', () => {
+    const { rooms, code, active, mover, waiter } = live();
+    vi.advanceTimersByTime(20_000);
+    mover.cut();
+    const before = lastState(waiter.sink);
+    expect(before.hold).toMatchObject({ seat: active });
+    expect(before.msLeft).toBe(90_000 - 20_000);
+    vi.advanceTimersByTime(60_000);
+    // Nothing moved: still the same player's turn with the same time left.
+    expect(rooms.act(code, waiter.token, { type: 'pass' })).toMatchObject({ ok: false });
+    const back = sink();
+    rooms.attach(code, mover.token, back);
+    expect(lastState(back).hold).toBeNull();
+    expect(lastState(back).msLeft).toBe(70_000);
+    vi.advanceTimersByTime(69_999);
+    expect(lastState(back).view.active).toBe(active);
+    vi.advanceTimersByTime(1);
+    expect(lastState(back).view.active).not.toBe(active);
+  });
+
+  it('does not stop the clock when it is the other player who is away', () => {
+    const { rooms, code, active, mover, waiter } = live();
+    waiter.cut();
+    expect(lastState(mover.sink).hold).toBeNull();
+    expect(lastState(mover.sink).peers[active === 0 ? 1 : 0].connected).toBe(false);
+    vi.advanceTimersByTime(90_000);
+    // The mover ran out of time, so the turn went to the player who is away.
+    expect(rooms.act(code, mover.token, { type: 'pass' })).toMatchObject({ ok: false });
+    // And now the clock is the away player's, so it stands still for them.
+    expect(lastState(mover.sink).hold).toMatchObject({ seat: active === 0 ? 1 : 0 });
+  });
+
+  it('only gives a limited amount of reconnecting time per match', () => {
+    const { rooms, code, active, mover, waiter } = live();
+    vi.advanceTimersByTime(10_000);
+    mover.cut();
+    vi.advanceTimersByTime(GRACE_MS - 1);
+    expect(lastState(waiter.sink).msLeft).toBe(80_000);
+    expect(lastState(waiter.sink).hold).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    // The reconnecting time is spent, the clock runs again even though they are still gone.
+    expect(lastState(waiter.sink).hold).toBeNull();
+    vi.advanceTimersByTime(80_000);
+    expect(lastState(waiter.sink).view.active).not.toBe(active);
+    // Coming back later does not buy more time.
+    const back = sink();
+    rooms.attach(code, mover.token, back);
+    expect(lastState(back).hold).toBeNull();
+  });
+
+  it('counts the time away across several drops, and reports what is left', () => {
+    const { rooms, code, mover, waiter } = live();
+    // A message is only sent when something changes, so look with a fresh connection each time.
+    const peek = () => {
+      const s = sink();
+      rooms.attach(code, waiter.token, s)!();
+      return lastState(s).hold?.msLeft;
+    };
+    mover.cut();
+    vi.advanceTimersByTime(30_000);
+    expect(peek()).toBe(GRACE_MS - 30_000);
+    const back = sink();
+    const cut = rooms.attach(code, mover.token, back)!;
+    expect(peek()).toBeUndefined();
+    cut();
+    vi.advanceTimersByTime(10_000);
+    expect(peek()).toBe(GRACE_MS - 40_000);
+  });
+
+  it('is not held up by a player who is away while nobody has to act', () => {
+    const { rooms, code, mover, waiter } = live();
+    // The room is still waiting on the mover; the waiter leaving and coming back changes nothing.
+    waiter.cut();
+    vi.advanceTimersByTime(5_000);
+    const back = sink();
+    rooms.attach(code, waiter.token, back);
+    expect(lastState(back).hold).toBeNull();
+    expect(lastState(back).msLeft).toBe(85_000);
+    expect(mover.sink.messages.length).toBeGreaterThan(0);
   });
 });

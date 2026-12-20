@@ -12,6 +12,12 @@ export const AVATAR_COUNT = 8;
 export const NAME_MAX = 16;
 export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const ROOM_CODE_LENGTH = 4;
+/**
+ * When the player the match is waiting on loses their connection, the turn clock stands still for up to this long in
+ * total per match, so a dropped signal or a phone that went to sleep does not cost them the turn. After that the clock
+ * runs again even if they are still gone, so nobody can stall a game for ever.
+ */
+export const GRACE_MS = 120_000;
 
 export interface Profile {
   name: string;
@@ -31,6 +37,11 @@ export interface ServerState {
   shot: Shot | null;
   msLeft: number | null;
   span: number;
+  /**
+   * Set while the turn clock stands still for a player who lost their connection: who it is, and how much
+   * reconnecting time they have left this match.
+   */
+  hold: { seat: PlayerId; msLeft: number } | null;
   /** Both players' public profiles, by seat. */
   peers: [PeerInfo, PeerInfo];
   /** Who has pressed "ready" for the next round (or rematch), by seat. */
@@ -42,7 +53,9 @@ export type ServerMessage =
   | { type: 'state'; state: ServerState }
   | { type: 'closed'; reason: string }
   /** The ticket was spent or too old. Fetch a new one and reconnect. */
-  | { type: 'retry' };
+  | { type: 'retry' }
+  /** Sent every few seconds so the browser can tell a quiet game from a dead connection. */
+  | { type: 'ping' };
 
 // ------------------------------------------------------------------ cleaning input
 

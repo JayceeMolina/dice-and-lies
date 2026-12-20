@@ -64,7 +64,9 @@ Every sound is **made by the page itself** (Web Audio oscillators and filtered n
 
 ### Play a friend over the internet
 
-To play with someone on another network, put the game on a free host. **`DEPLOY.md` is a step-by-step guide** (about ten minutes, on Render's free plan, no card, nothing running on your computer). You get a link. One of you chooses **Host a game** and sends the link and the 4-letter code, and the other chooses **Join**.
+To play with someone on another network, put the game on a free host. **`DEPLOY.md` is a step-by-step guide** (about ten minutes, on Render's free plan, no card, nothing running on your computer). You get a link. One of you chooses **Host a game** and sends the invite link (the waiting screen has a **Copy link** button; the link fills in the code for your friend) or the 4-letter code, and the other chooses **Join**.
+
+If a connection drops, the game reconnects by itself, shows **Retry now**, and holds the turn clock for the player who dropped (up to 2 minutes in total per match). Closing the tab does not lose the game: the lobby offers **Rejoin**. When it is your turn while the tab is in the background, the tab title says so.
 
 `npm run check:server -- https://your-link` checks a live game: the protective headers, that private files stay private, that other websites cannot drive it, and that a game can start. Without a link it checks the copy on your own computer.
 

@@ -8,12 +8,20 @@ import type { Result } from './types';
  * If it runs out while the defender is still deciding on an attack, the attack goes through
  * and the turn passes.
  *
- * There are no other timers. Call `sync()` once at the start and again after every dispatch.
+ * The only other control is `setPaused()`: the server freezes the clock while the player it is waiting on is
+ * reconnecting, and releases it again afterwards.
+ *
+ * Call `sync()` once at the start and again after every dispatch.
  */
 export class MatchTimer {
   private handle: ReturnType<typeof setTimeout> | null = null;
-  private deadline: number | null = null;
   private turnKey = '';
+  /** Whether a turn is being timed right now (false during the shot, between rounds and after the match). */
+  private timing = false;
+  /** Milliseconds that were left at `since`. While paused this is simply what is left. */
+  private left = 0;
+  private since = 0;
+  private paused = false;
 
   constructor(
     private readonly match: Match,
@@ -22,7 +30,7 @@ export class MatchTimer {
 
   sync(): void {
     this.clear();
-    this.deadline = null;
+    this.timing = false;
     const s = this.match.state;
     if (s.phase === 'matchOver' || s.phase === 'roulette' || s.phase === 'betweenRounds') return;
 
@@ -30,30 +38,51 @@ export class MatchTimer {
     const key = `${s.round}:${s.active}:${s.turnsTaken[0]}:${s.turnsTaken[1]}`;
     if (key !== this.turnKey) {
       this.turnKey = key;
-      this.deadline = Date.now() + TURN_TIME_MS;
-    } else {
-      this.deadline = this.keptDeadline;
+      this.left = TURN_TIME_MS;
+      this.since = Date.now();
     }
-    this.keptDeadline = this.deadline;
+    this.timing = true;
+    this.arm();
+  }
 
+  /** Freezes the turn clock, or lets it run again from where it stopped. Pausing twice does nothing. */
+  setPaused(paused: boolean): void {
+    if (paused === this.paused) return;
+    if (paused) {
+      this.left = this.remainingMs() ?? this.left;
+      this.paused = true;
+      this.clear();
+    } else {
+      this.paused = false;
+      this.since = Date.now();
+      this.arm();
+    }
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  /** Milliseconds left on the turn clock, for a countdown display. */
+  remainingMs(): number | null {
+    if (!this.timing) return null;
+    return this.paused ? this.left : Math.max(0, this.left - (Date.now() - this.since));
+  }
+
+  stop(): void {
+    this.clear();
+    this.timing = false;
+  }
+
+  private arm(): void {
+    this.clear();
+    if (!this.timing || this.paused) return;
     this.handle = setTimeout(() => {
       this.handle = null;
       const result = this.match.dispatch({ type: 'timeout' });
       this.onTimeout(result);
       this.sync();
-    }, Math.max(0, this.deadline - Date.now()));
-  }
-
-  private keptDeadline = 0;
-
-  /** Milliseconds left on the turn clock, for a countdown display. */
-  remainingMs(): number | null {
-    return this.deadline === null ? null : Math.max(0, this.deadline - Date.now());
-  }
-
-  stop(): void {
-    this.clear();
-    this.deadline = null;
+    }, this.remainingMs() ?? 0);
   }
 
   private clear(): void {
