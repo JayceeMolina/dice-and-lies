@@ -261,7 +261,6 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .g-item dt { font: 700 1.18rem var(--pixel); }
 .g-item dd { margin: .15rem 0 0; color: #ddd0ee; }
 .tag { margin-left: .5rem; padding: .05rem .5rem; border: 2px solid var(--edge); border-radius: 5px; font: 400 .8rem var(--pixel); color: var(--muted); white-space: nowrap; vertical-align: .1em; }
-.tag-off { border-color: var(--cranberry); color: #ffb3c1; }
 /* With room to spare the board makes space for the guide. On narrow screens the guide floats over it. */
 @media (min-width: 70rem) { body.guide-open { padding-right: var(--guide-w); } }
 
@@ -331,7 +330,6 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .snd-box { position: absolute; left: 0; top: calc(100% + .6rem); z-index: 30; width: min(21rem, calc(100vw - 2rem)); padding: .9rem 1rem 1rem; background: var(--plum); border: 3px solid var(--edge); border-radius: 10px; box-shadow: 0 6px 0 var(--ink), 0 14px 30px rgba(0, 0, 0, .5); }
 .snd-box[hidden] { display: none; }
 .snd-title { margin: 0 0 .5rem; font: 400 1.5rem var(--pixel); color: var(--amber); }
-.snd-note { margin: .7rem 0 0; font-size: .85rem; }
 .snd-row { display: grid; grid-template-columns: 6.6rem 1fr 4.4rem; align-items: center; gap: .6rem; padding: .25rem 0; }
 .snd-row label { color: var(--text); }
 .snd-row input[type="range"] { width: 100%; min-width: 0; height: 1.9rem; accent-color: var(--amber); cursor: pointer; }

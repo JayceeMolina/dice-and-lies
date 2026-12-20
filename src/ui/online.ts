@@ -20,6 +20,8 @@ export class OnlineGame implements GameApi {
   private offline = false;
   private ended = false;
   private awake: ReturnType<typeof setInterval> | undefined;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private delay = 1000;
 
   constructor(
     private readonly session: Session,
@@ -29,20 +31,44 @@ export class OnlineGame implements GameApi {
   ) {}
 
   connect(): void {
-    const query = `room=${encodeURIComponent(this.session.room)}&token=${encodeURIComponent(this.session.token)}`;
-    const source = new EventSource(`/api/events?${query}`);
-    this.source = source;
     // A free host puts a game to sleep after fifteen quiet minutes. While a room is open, one tiny request every
     // four minutes tells it people are still here. It carries nothing and stops when the room does.
     this.awake = setInterval(() => void fetch('/healthz', { cache: 'no-store' }).catch(() => undefined), 4 * 60_000);
+    void this.open();
+  }
+
+  /**
+   * Opens the live connection. It is opened with a one-use ticket rather than the seat token, so the token never
+   * appears in a web address (and so never in anyone's logs). Because a ticket works once, the browser's own
+   * automatic reconnect cannot be used: this asks for a fresh ticket each time instead.
+   */
+  private async open(): Promise<void> {
+    if (this.ended) return;
+    const result = await post('/api/ticket', { room: this.session.room, token: this.session.token });
+    if (this.ended) return;
+    if (!result.ok) {
+      // The server answered and the game is gone, or it could not be reached: only the second is worth another try.
+      if (result.unreachable === true) {
+        this.offline = true;
+        this.onChange();
+        return this.retryLater();
+      }
+      return this.finish(result.error ?? 'This game is no longer available.');
+    }
+    const source = new EventSource(`/api/events?ticket=${encodeURIComponent(String(result.ticket))}`);
+    this.source = source;
     source.onopen = () => {
       this.offline = false;
+      this.delay = 1000;
       this.onChange();
     };
-    // The browser reconnects by itself. The server sends a full picture each time it does.
     source.onerror = () => {
+      source.close();
+      if (this.source === source) this.source = undefined;
+      if (this.ended) return;
       this.offline = true;
       this.onChange();
+      this.retryLater();
     };
     source.onmessage = (event: MessageEvent<string>) => {
       let message: ServerMessage;
@@ -51,8 +77,21 @@ export class OnlineGame implements GameApi {
       } catch {
         return;
       }
+      if (message.type === 'retry') {
+        source.close();
+        if (this.source === source) this.source = undefined;
+        this.retryLater();
+        return;
+      }
       this.receive(message);
     };
+  }
+
+  private retryLater(): void {
+    if (this.ended) return;
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => void this.open(), this.delay);
+    this.delay = Math.min(this.delay * 2, 10_000);
   }
 
   private receive(message: ServerMessage): void {
@@ -78,6 +117,7 @@ export class OnlineGame implements GameApi {
     this.ended = true;
     this.source?.close();
     clearInterval(this.awake);
+    clearTimeout(this.retry);
     this.onEnded(reason);
   }
 
@@ -146,6 +186,7 @@ export class OnlineGame implements GameApi {
     this.ended = true;
     this.source?.close();
     clearInterval(this.awake);
+    clearTimeout(this.retry);
   }
 
   private async send(path: string, body: Record<string, unknown>): Promise<void> {

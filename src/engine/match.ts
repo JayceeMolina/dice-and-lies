@@ -59,6 +59,8 @@ export interface MatchOptions {
   rng?: Rng;
 }
 
+const JAMMED = 'You are jammed: you cannot play or set down cards this turn. Cards already face down still work.';
+
 export class Match {
   readonly state: MatchState;
   /**
@@ -68,7 +70,8 @@ export class Match {
   readonly publicLog: GameEvent[] = [];
   private rng: Rng;
   /** Once-per-match cards each player has already been dealt. */
-  private readonly dealtOnce: [Set<CardName>, Set<CardName>] = [new Set(), new Set()];
+  /** How many of each limited card (Peek, Fate Swap, Jam) each player has been dealt this match. */
+  private readonly dealtCounts: [Map<CardName, number>, Map<CardName, number>] = [new Map(), new Map()];
   private readonly seed: number;
   private readonly replay: Action[] | null;
 
@@ -177,8 +180,8 @@ export class Match {
       const pl = s.players[p];
       pl.dice = Array.from({ length: cfg.dice }, () => this.rng.int(1, DIE_SIDES));
       pl.visibleDie = this.rng.int(0, cfg.dice - 1);
-      // A once-per-match card (Peek, Fate Swap) is never lost unused: it comes back into your hand next round.
-      const keep = [...pl.hand, ...pl.faceDown.map((f) => f.card)].filter((c) => CARD_DEFS[c.name].oncePerMatch);
+      // A limited card (Peek, Fate Swap, Jam) is never lost unused: it comes back into your hand next round.
+      const keep = [...pl.hand, ...pl.faceDown.map((f) => f.card)].filter((c) => CARD_DEFS[c.name].matchLimit !== null);
       pl.hand = keep;
       pl.faceDown = [];
       pl.lockedAll = Array(cfg.dice).fill(false);
@@ -200,8 +203,14 @@ export class Match {
 
   private draw(player: PlayerId, count: number): void {
     for (let i = 0; i < count; i++) {
-      const name = drawCardName(this.rng, this.dealtOnce[player]);
-      if (CARD_DEFS[name].oncePerMatch) this.dealtOnce[player].add(name);
+      const dealt = this.dealtCounts[player];
+      const used = new Set<CardName>();
+      for (const [card, count] of dealt) {
+        const limit = CARD_DEFS[card].matchLimit;
+        if (limit !== null && count >= limit) used.add(card);
+      }
+      const name = drawCardName(this.rng, used);
+      if (CARD_DEFS[name].matchLimit !== null) dealt.set(name, (dealt.get(name) ?? 0) + 1);
       this.state.players[player].hand.push({ id: this.state.nextCardId++, name });
     }
   }
@@ -293,6 +302,7 @@ export class Match {
   }
 
   private doSetFaceDown(player: PlayerId, cardId: number, linkedDie?: number): Result {
+    if (this.state.players[player].jammed) return fail(JAMMED);
     const me = this.state.players[player];
     const idx = me.hand.findIndex((c) => c.id === cardId);
     if (idx < 0) return fail('That card is not in your hand.');
@@ -321,6 +331,7 @@ export class Match {
     const card = me.hand[idx];
     if (CARD_DEFS[card.name].category === 'defense') return fail('Defense cards must be set face down first.');
 
+    if (me.jammed) return fail(JAMMED);
     const built = this.build(player, card, params);
     if (!built.ok) return fail(built.error);
     me.hand.splice(idx, 1);
@@ -466,12 +477,9 @@ export class Match {
     const s = this.state;
     const me = s.players[player];
     const opp = s.players[other(player)];
-    const def = CARD_DEFS[card.name];
     const plan = emptyPlan();
     const ok = (): Built => ({ ok: true, resolved: { card, actor: player, params, plan } });
     const bad = (error: string): Built => ({ ok: false, error });
-
-    if (me.jammed && def.category === 'manipulation') return bad('You are jammed: no Manipulation cards this turn.');
 
     const validDie = (d: number | undefined, count: number) =>
       d !== undefined && Number.isInteger(d) && d >= 0 && d < count;
@@ -488,7 +496,7 @@ export class Match {
         plan.sets.push({ ref: { player, die: myDie! }, value: v });
         return ok();
       }
-      case 'Rewind': {
+      case 'Rethrow': {
         if (!validDie(myDie, me.dice.length)) return bad('Choose one of your dice.');
         if (!canChangeOwn(myDie!)) return bad('That die is locked.');
         plan.rerolls.push({ player, die: myDie! });
@@ -645,8 +653,8 @@ export class Match {
         opp.jammed = true;
         break;
       case 'Overtime':
-        // The card already cost its action, so this makes it free in the end.
-        s.actionsLeft += 1;
+        // The card itself already cost an action, so give that back and add the extra one.
+        s.actionsLeft += 2;
         break;
       case 'Stall':
         opp.stalled = true;

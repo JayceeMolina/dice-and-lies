@@ -40,7 +40,9 @@ export interface ServerState {
 export type ServerMessage =
   | { type: 'waiting'; room: string; you: PlayerId; me: PeerInfo }
   | { type: 'state'; state: ServerState }
-  | { type: 'closed'; reason: string };
+  | { type: 'closed'; reason: string }
+  /** The ticket was spent or too old. Fetch a new one and reconnect. */
+  | { type: 'retry' };
 
 // ------------------------------------------------------------------ cleaning input
 

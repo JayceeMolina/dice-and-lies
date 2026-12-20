@@ -37,6 +37,13 @@ export const NEXT_ROUND_STALL_MS = 45_000;
 export const EMPTY_ROOM_MS = 10 * 60_000;
 export const MAX_ROOM_AGE_MS = 3 * 60 * 60_000;
 export const DEFAULT_MAX_ROOMS = 100;
+/**
+ * A browser cannot put a header on a live connection, so the connection is opened with a ticket instead of the seat
+ * token. A ticket works once, for a few seconds, and only for the seat it was made for, so a copy of one that ends
+ * up in a log is worthless.
+ */
+export const TICKET_MS = 30_000;
+export const MAX_TICKETS = 2000;
 
 interface Seat {
   token: string;
@@ -90,6 +97,7 @@ function sameToken(a: string, b: string): boolean {
 
 export class Rooms {
   private readonly rooms = new Map<string, Room>();
+  private readonly tickets = new Map<string, { code: string; seat: PlayerId; expires: number }>();
   private readonly maxRooms: number;
   private readonly now: () => number;
   private readonly makeMatch: () => Match;
@@ -143,11 +151,36 @@ export class Rooms {
 
   // ------------------------------------------------------ connections
 
+  /** Trades a seat token for a one-use ticket to open the live connection with. */
+  ticket(rawCode: unknown, token: unknown): Outcome<{ ticket: string }> {
+    const found = this.find(rawCode, token);
+    if (!found) return { ok: false, error: 'This game is no longer available.' };
+    const now = this.now();
+    if (this.tickets.size >= MAX_TICKETS) this.dropOldTickets(now);
+    if (this.tickets.size >= MAX_TICKETS) return { ok: false, error: 'The server is busy. Try again in a moment.' };
+    const ticket = newToken();
+    this.tickets.set(ticket, { code: found.room.code, seat: found.seat, expires: now + TICKET_MS });
+    return { ok: true, ticket };
+  }
+
+  /** Starts listening for the seat a ticket was made for. The ticket is used up whether or not it works. */
+  attachTicket(rawTicket: unknown, sink: Sink): (() => void) | null {
+    if (typeof rawTicket !== 'string' || rawTicket.length > 64) return null;
+    const made = this.tickets.get(rawTicket);
+    this.tickets.delete(rawTicket);
+    if (!made || made.expires < this.now()) return null;
+    const room = this.rooms.get(made.code);
+    if (!room?.seats[made.seat]) return null;
+    return this.listen(room, made.seat, sink);
+  }
+
   /** Starts listening for a player. Returns a function that stops listening, or null for a bad token. */
   attach(rawCode: unknown, token: unknown, sink: Sink): (() => void) | null {
     const found = this.find(rawCode, token);
-    if (!found) return null;
-    const { room, seat } = found;
+    return found ? this.listen(found.room, found.seat, sink) : null;
+  }
+
+  private listen(room: Room, seat: PlayerId, sink: Sink): () => void {
     room.seats[seat]!.sinks.add(sink);
     room.lastActive = this.now();
     this.sendTo(room, seat, sink);
@@ -206,6 +239,7 @@ export class Rooms {
   /** Removes rooms that nobody is using. Call every so often. */
   sweep(): void {
     const now = this.now();
+    this.dropOldTickets(now);
     for (const room of this.rooms.values()) {
       const connected = room.seats.some((s) => s && s.sinks.size > 0);
       if (now - room.createdAt > MAX_ROOM_AGE_MS || (!connected && now - room.lastActive > EMPTY_ROOM_MS)) {
@@ -220,6 +254,10 @@ export class Rooms {
   }
 
   // --------------------------------------------------------- internals
+
+  private dropOldTickets(now: number): void {
+    for (const [ticket, made] of this.tickets) if (made.expires < now) this.tickets.delete(ticket);
+  }
 
   private find(rawCode: unknown, token: unknown): { room: Room; seat: PlayerId } | null {
     const code = cleanRoomCode(rawCode);

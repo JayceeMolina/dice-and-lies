@@ -10,7 +10,7 @@ export type CardCategory =
 
 export type CardName =
   | 'Loaded Dice'
-  | 'Rewind'
+  | 'Rethrow'
   | 'Swap'
   | 'Dice Shield'
   | 'Lockdown'

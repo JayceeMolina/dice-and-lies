@@ -162,7 +162,7 @@ describe('turns and scoring', () => {
 
   it('a pass does not lock you out when the opponent acts', () => {
     const m = setup();
-    give(m, 1, 'Rewind');
+    give(m, 1, 'Rethrow');
     const id = m.state.players[1].hand[0].id;
     must(m.dispatch({ type: 'pass', player: 0 }));
     must(m.dispatch({ type: 'play', player: 1, cardId: id, params: { die: 0 } }));
@@ -217,9 +217,9 @@ describe('actions per turn', () => {
     const m = atRound(3);
     const p = m.state.active;
     expect(m.state.actionsLeft).toBe(2);
-    const a = give(m, p, 'Rewind');
-    const b = give(m, p, 'Rewind');
-    const c = give(m, p, 'Rewind');
+    const a = give(m, p, 'Rethrow');
+    const b = give(m, p, 'Rethrow');
+    const c = give(m, p, 'Rethrow');
     must(m.dispatch({ type: 'play', player: p, cardId: a, params: { die: 0 } }));
     expect(m.state.active).toBe(p);
     expect(m.state.actionsLeft).toBe(1);
@@ -232,7 +232,7 @@ describe('actions per turn', () => {
     const m = atRound(3);
     const p = m.state.active;
     const q: PlayerId = p === 0 ? 1 : 0;
-    const a = give(m, p, 'Rewind');
+    const a = give(m, p, 'Rethrow');
     must(m.dispatch({ type: 'play', player: p, cardId: a, params: { die: 0 } }));
     must(m.dispatch({ type: 'pass', player: p }));
     expect(m.state.phase).toBe('playing');
@@ -243,14 +243,40 @@ describe('actions per turn', () => {
     expect(m.state.phase).not.toBe('playing');
   });
 
-  it('Overtime is free in the end, and Nullify cannot answer it', () => {
+  it('Overtime costs no action and adds one: 1 action left becomes 2', () => {
     const m = atRound(3);
     const p = m.state.active;
+    const start = roundConfig(3).actions;
+    expect(m.state.actionsLeft).toBe(start);
     const ot = give(m, p, 'Overtime');
     must(m.dispatch({ type: 'play', player: p, cardId: ot }));
     expect(m.state.active).toBe(p);
-    expect(m.state.actionsLeft).toBe(2);
+    expect(m.state.actionsLeft).toBe(start + 1);
+    // The player's own screen reads the same number.
+    expect(m.viewFor(p).actionsLeft).toBe(start + 1);
 
+    // Down to one action, then Overtime: the prompt goes from 1 to 2.
+    const m1 = atRound(3);
+    const p1 = m1.state.active;
+    const filler = give(m1, p1, 'Curse');
+    must(m1.dispatch({ type: 'setFaceDown', player: p1, cardId: filler }));
+    expect(m1.viewFor(p1).actionsLeft).toBe(start - 1);
+    expect(start - 1).toBe(1);
+    const ot1 = give(m1, p1, 'Overtime');
+    must(m1.dispatch({ type: 'play', player: p1, cardId: ot1 }));
+    expect(m1.state.active).toBe(p1);
+    expect(m1.viewFor(p1).actionsLeft).toBe(2);
+    // Both actions can be spent before the turn passes.
+    const a = give(m1, p1, 'Curse');
+    must(m1.dispatch({ type: 'setFaceDown', player: p1, cardId: a }));
+    expect(m1.state.active).toBe(p1);
+    expect(m1.viewFor(p1).actionsLeft).toBe(1);
+    const b = give(m1, p1, 'Curse');
+    must(m1.dispatch({ type: 'setFaceDown', player: p1, cardId: b }));
+    expect(m1.state.active).not.toBe(p1);
+  });
+
+  it('Overtime alone as the last action still leaves one to use, and Nullify cannot answer it', () => {
     const m2 = atRound(3);
     const p2 = m2.state.active;
     const q2: PlayerId = p2 === 0 ? 1 : 0;
@@ -261,7 +287,7 @@ describe('actions per turn', () => {
     // Overtime is not an offensive card, so the opponent never gets a window to answer it.
     expect(hasEvent(events, 'responseRequired')).toBe(false);
     expect(m2.state.phase).toBe('playing');
-    expect(m2.state.actionsLeft).toBe(2);
+    expect(m2.state.actionsLeft).toBe(roundConfig(3).actions + 1);
     expect(mustFail(m2.dispatch({ type: 'respond', player: q2, use: nul }))).toMatch(/nothing to respond/i);
   });
 
@@ -371,7 +397,7 @@ describe('Drink Roulette', () => {
 describe('face-down cards', () => {
   it('has no limit on face-down cards and forbids playing defenses face up', () => {
     const m = setup();
-    const a = give(m, 0, 'Rewind');
+    const a = give(m, 0, 'Rethrow');
     const b = give(m, 0, 'Curse');
     const c = give(m, 0, 'Jam');
     const shield = give(m, 0, 'Dice Shield');
@@ -449,10 +475,10 @@ describe('face-down cards', () => {
 
   it('a flipped card must still be a legal play', () => {
     const m = setup();
-    const rewind = give(m, 0, 'Rewind');
-    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: rewind }));
+    const rethrow = give(m, 0, 'Rethrow');
+    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: rethrow }));
     must(m.dispatch({ type: 'pass', player: 1 }));
-    expect(mustFail(m.dispatch({ type: 'flip', player: 0, cardId: rewind, params: {} }))).toMatch(/choose one of your dice/i);
+    expect(mustFail(m.dispatch({ type: 'flip', player: 0, cardId: rethrow, params: {} }))).toMatch(/choose one of your dice/i);
     expect(m.state.players[0].faceDown).toHaveLength(1);
   });
 });
@@ -535,14 +561,14 @@ describe('defenses', () => {
     const m = setup();
     const shield = give(m, 1, 'Dice Shield');
     const nullify = give(m, 1, 'Nullify');
-    const rewind = give(m, 0, 'Rewind');
+    const rethrow = give(m, 0, 'Rethrow');
     m.state.active = 1;
     m.state.actionsLeft = 2;
     must(m.dispatch({ type: 'setFaceDown', player: 1, cardId: shield, linkedDie: 0 }));
     must(m.dispatch({ type: 'setFaceDown', player: 1, cardId: nullify }));
     m.state.active = 0;
     m.state.actionsLeft = 1;
-    const events = must(m.dispatch({ type: 'play', player: 0, cardId: rewind, params: { die: 0 } }));
+    const events = must(m.dispatch({ type: 'play', player: 0, cardId: rethrow, params: { die: 0 } }));
     expect(hasEvent(events, 'responseRequired')).toBe(false);
     expect(m.state.phase).not.toBe('response');
     expect(m.viewFor(0).waitingOnResponse).toBe(false);
@@ -565,8 +591,8 @@ describe('defenses', () => {
     expect(m.state.players[0].lockedAll[2]).toBe(true);
 
     const curse2 = give(m, 1, 'Curse');
-    const rewind = give(m, 0, 'Rewind');
-    expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: rewind, params: { die: 2 } }))).toMatch(/locked/i);
+    const rethrow = give(m, 0, 'Rethrow');
+    expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: rethrow, params: { die: 2 } }))).toMatch(/locked/i);
     must(m.dispatch({ type: 'pass', player: 0 }));
     expect(mustFail(m.dispatch({ type: 'play', player: 1, cardId: curse2, params: { target: 2 } }))).toMatch(/locked/i);
   });
@@ -626,23 +652,89 @@ describe('manipulation cards', () => {
     expect(m.state.players[1].dice).toEqual([4, 5, 1]);
   });
 
-  it('Jam blocks Manipulation for one turn only', () => {
+  it('Jam stops every card from the hand for one turn, but face-down cards still work', () => {
+    const m = setup();
+    const keep = give(m, 0, 'Curse');
+    must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: keep }));
+    const jam = give(m, 1, 'Jam');
+    const rethrow = give(m, 0, 'Rethrow');
+    const overtime = give(m, 0, 'Overtime');
+    const spare = give(m, 0, 'Nullify');
+    const events = must(m.dispatch({ type: 'play', player: 1, cardId: jam }));
+    if (hasEvent(events, 'responseRequired')) must(m.dispatch({ type: 'respond', player: 0 }));
+    expect(m.state.players[0].jammed).toBe(true);
+    expect(m.state.active).toBe(0);
+    // Nothing can be played from the hand, whatever its category, and nothing can be set down either.
+    expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: rethrow, params: { die: 0 } }))).toMatch(/jammed/i);
+    expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: overtime }))).toMatch(/jammed/i);
+    expect(mustFail(m.dispatch({ type: 'setFaceDown', player: 0, cardId: spare }))).toMatch(/jammed/i);
+    expect(m.state.players[0].hand.map((c) => c.id)).toEqual([rethrow, overtime, spare]);
+    // The card that was already face down can still be played.
+    must(m.dispatch({ type: 'flip', player: 0, cardId: keep, params: { target: 0 } }));
+    expect(m.state.players[0].faceDown).toHaveLength(0);
+    expect(m.state.players[0].jammed).toBe(false);
+  });
+
+  it('a jammed player can pass, and the jam is gone on the turn after', () => {
     const m = setup();
     const jam = give(m, 0, 'Jam');
-    const rewind = give(m, 1, 'Rewind');
-    const filler = give(m, 0, 'Curse');
+    const rethrow = give(m, 1, 'Rethrow');
     must(m.dispatch({ type: 'play', player: 0, cardId: jam }));
-    expect(mustFail(m.dispatch({ type: 'play', player: 1, cardId: rewind, params: { die: 0 } }))).toMatch(/jammed/i);
+    expect(mustFail(m.dispatch({ type: 'play', player: 1, cardId: rethrow, params: { die: 0 } }))).toMatch(/jammed/i);
     must(m.dispatch({ type: 'pass', player: 1 }));
+    expect(m.state.players[1].jammed).toBe(false);
+    const filler = give(m, 0, 'Curse');
     must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: filler }));
-    must(m.dispatch({ type: 'play', player: 1, cardId: rewind, params: { die: 0 } }));
+    must(m.dispatch({ type: 'play', player: 1, cardId: rethrow, params: { die: 0 } }));
+  });
+
+  it('the opponent sees that you are jammed, and a Jam that is cancelled jams nobody', () => {
+    const m = setup();
+    const jam = give(m, 0, 'Jam');
+    const nul = give(m, 1, 'Nullify');
+    m.state.players[1].faceDown.push({ card: m.state.players[1].hand.pop()!, linkedDie: null });
+    must(m.dispatch({ type: 'play', player: 0, cardId: jam }));
+    must(m.dispatch({ type: 'respond', player: 1, use: nul }));
+    expect(m.state.players[1].jammed).toBe(false);
+    const m2 = setup();
+    must(m2.dispatch({ type: 'play', player: 0, cardId: give(m2, 0, 'Jam') }));
+    expect(m2.viewFor(1).me.jammed).toBe(true);
+    expect(m2.viewFor(0).opponent.jammed).toBe(true);
+  });
+
+  it('a player is dealt at most two Jams per match, and some players do get two', () => {
+    let most = 0;
+    for (let seed = 1; seed <= 150; seed++) {
+      const m = new Match({ seed });
+      const ids: [Set<number>, Set<number>] = [new Set(), new Set()];
+      for (let round = 1; round <= 10; round++) {
+        for (const p of [0, 1] as const) {
+          for (const c of m.state.players[p].hand) if (c.name === 'Jam') ids[p].add(c.id);
+        }
+        m.state.phase = 'betweenRounds';
+        if (round < 10) must(m.dispatch({ type: 'nextRound' }));
+      }
+      for (const p of [0, 1] as const) {
+        expect(ids[p].size, `seed ${seed}`).toBeLessThanOrEqual(2);
+        most = Math.max(most, ids[p].size);
+      }
+    }
+    expect(most).toBe(2);
+  });
+
+  it('an unused Jam comes back next round and counts toward the limit of two', () => {
+    const m = new Match({ seed: 5 });
+    const kept = give(m, 0, 'Jam');
+    m.state.phase = 'betweenRounds';
+    must(m.dispatch({ type: 'nextRound' }));
+    expect(m.state.players[0].hand.some((c) => c.id === kept)).toBe(true);
   });
 
   it('Desperation rerolls hidden dice and locks them against every effect', () => {
     const m = setup();
     setDice(m, 0, [3, 3, 3]);
     const des = give(m, 0, 'Desperation');
-    const rewind = give(m, 0, 'Rewind');
+    const rethrow = give(m, 0, 'Rethrow');
     const free = give(m, 0, 'Jam');
     const curse = give(m, 1, 'Curse');
     const swap = give(m, 1, 'Swap');
@@ -650,7 +742,7 @@ describe('manipulation cards', () => {
     expect(m.state.players[0].lockedAll).toEqual([false, true, true]);
     must(m.dispatch({ type: 'pass', player: 1 }));
     // Your own cards cannot change them, and neither can the free reroll.
-    expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: rewind, params: { die: 1 } }))).toMatch(/locked/i);
+    expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: rethrow, params: { die: 1 } }))).toMatch(/locked/i);
     expect(mustFail(m.dispatch({ type: 'reroll', player: 0, dice: [2] }))).toMatch(/locked/i);
     must(m.dispatch({ type: 'setFaceDown', player: 0, cardId: free }));
     // The opponent's cards cannot change them either.
@@ -980,10 +1072,10 @@ describe('random play', () => {
 describe('cardResolved (the public "card used" event)', () => {
   it('names a card that resolves at once, with no params in it', () => {
     const m = setup();
-    const rewind = give(m, 0, 'Rewind');
-    const events = must(m.dispatch({ type: 'play', player: 0, cardId: rewind, params: { die: 1 } }));
+    const rethrow = give(m, 0, 'Rethrow');
+    const events = must(m.dispatch({ type: 'play', player: 0, cardId: rethrow, params: { die: 1 } }));
     const done = events.find((e) => e.type === 'cardResolved');
-    expect(done).toEqual({ type: 'cardResolved', player: 0, card: { id: rewind, name: 'Rewind' }, answeredBy: null });
+    expect(done).toEqual({ type: 'cardResolved', player: 0, card: { id: rethrow, name: 'Rethrow' }, answeredBy: null });
   });
 
   it('stays silent about an attack until its target has answered', () => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Match } from '../engine/match';
 import { cleanAction, cleanName, cleanProfile, cleanRoomCode } from './protocol';
 import { RateLimiter } from './limits';
-import { EMPTY_ROOM_MS, NEXT_ROUND_STALL_MS, ROULETTE_STALL_MS, Rooms, type Sink } from './rooms';
+import { EMPTY_ROOM_MS, MAX_TICKETS, NEXT_ROUND_STALL_MS, ROULETTE_STALL_MS, Rooms, TICKET_MS, type Sink } from './rooms';
 import type { ServerMessage, ServerState } from './protocol';
 
 const alice = { name: 'Alice', avatar: 1 };
@@ -241,5 +241,74 @@ describe('rate limiter', () => {
     expect(limiter.allow('other', 4)).toBe(true);
     expect(limiter.allow('ip', 1001)).toBe(true);
     limiter.sweep(5000);
+  });
+});
+
+describe('stream tickets', () => {
+  const make = (now = () => 1000) => {
+    const rooms = new Rooms({ now, newMatch: () => new Match({ seed: 7 }) });
+    const a = rooms.create(alice);
+    if (!a.ok) throw new Error(a.error);
+    const b = rooms.join(a.code, bob);
+    if (!b.ok) throw new Error(b.error);
+    return { rooms, a, b };
+  };
+
+  it('is only given for a real seat, and works once', () => {
+    const { rooms, a } = make();
+    expect(rooms.ticket(a.code, 'wrong')).toMatchObject({ ok: false });
+    expect(rooms.ticket('ZZZZ', a.token)).toMatchObject({ ok: false });
+    const t = rooms.ticket(a.code, a.token);
+    if (!t.ok) throw new Error(t.error);
+    expect(t.ticket).not.toContain(a.token);
+    const first = sink();
+    expect(rooms.attachTicket(t.ticket, first)).not.toBeNull();
+    expect(first.messages.length).toBeGreaterThan(0);
+    expect(rooms.attachTicket(t.ticket, sink())).toBeNull();
+  });
+
+  it('opens the connection for the seat it was made for', () => {
+    const { rooms, a, b } = make();
+    const ta = rooms.ticket(a.code, a.token);
+    const tb = rooms.ticket(a.code, b.token);
+    if (!ta.ok || !tb.ok) throw new Error('no ticket');
+    const sa = sink();
+    const sb = sink();
+    rooms.attachTicket(ta.ticket, sa);
+    rooms.attachTicket(tb.ticket, sb);
+    expect(lastState(sa).you).toBe(0);
+    expect(lastState(sb).you).toBe(1);
+  });
+
+  it('expires, and is used up even when it fails', () => {
+    let clock = 1000;
+    const { rooms, a } = make(() => clock);
+    const t = rooms.ticket(a.code, a.token);
+    if (!t.ok) throw new Error(t.error);
+    clock += TICKET_MS + 1;
+    expect(rooms.attachTicket(t.ticket, sink())).toBeNull();
+    clock = 1000;
+    expect(rooms.attachTicket(t.ticket, sink())).toBeNull();
+  });
+
+  it('is useless once the room has closed, and rejects things that are not tickets', () => {
+    const { rooms, a } = make();
+    const t = rooms.ticket(a.code, a.token);
+    if (!t.ok) throw new Error(t.error);
+    rooms.leave(a.code, a.token);
+    expect(rooms.attachTicket(t.ticket, sink())).toBeNull();
+    for (const junk of [undefined, null, 5, {}, [], '', 'x'.repeat(500), a.token, '__proto__', 'constructor']) {
+      expect(rooms.attachTicket(junk, sink())).toBeNull();
+    }
+  });
+
+  it('is limited in number, and old ones are swept away', () => {
+    let clock = 1000;
+    const { rooms, a } = make(() => clock);
+    for (let i = 0; i < MAX_TICKETS; i++) expect(rooms.ticket(a.code, a.token).ok).toBe(true);
+    expect(rooms.ticket(a.code, a.token)).toMatchObject({ ok: false });
+    clock += TICKET_MS + 1;
+    expect(rooms.ticket(a.code, a.token).ok).toBe(true);
+    rooms.sweep();
   });
 });

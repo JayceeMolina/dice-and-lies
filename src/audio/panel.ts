@@ -84,10 +84,7 @@ export function soundPanel(): HTMLElement {
   const title = document.createElement('p');
   title.className = 'snd-title';
   title.textContent = 'Sound';
-  const note = document.createElement('p');
-  note.className = 'muted snd-note';
-  note.textContent = 'All sounds are made on your computer. Your choices stay in this browser.';
-  box.append(title, ...SLIDERS.map(row), note);
+  box.append(title, ...SLIDERS.map(row));
 
   /** The box hangs from the button, and where the button sits depends on how the header wraps: slide the box back on screen. */
   const fit = () => {

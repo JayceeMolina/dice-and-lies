@@ -5,7 +5,7 @@ export type InputKind = 'die' | 'target' | 'hiddenTarget' | 'value' | 'guess' | 
 
 const INPUTS: Partial<Record<CardName, InputKind[]>> = {
   'Loaded Dice': ['die', 'value'],
-  Rewind: ['die'],
+  Rethrow: ['die'],
   Swap: ['die', 'target'],
   Curse: ['target'],
   Distortion: ['hiddenTarget'],

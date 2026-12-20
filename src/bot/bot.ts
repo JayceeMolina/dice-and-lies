@@ -62,9 +62,9 @@ export class Bot {
     const oppTotal = sum(opp.dice.map((d) => d ?? AVG));
     const oppDist = Math.abs(oppTotal - v.target);
 
-    // Cards it can play now: its hand, plus any non-defense card it set face down earlier.
+    // Cards it can play now: its hand (not while jammed), plus any non-defense card it set face down earlier.
     const options: Option[] = [
-      ...me.hand.map((card) => ({ card, down: false })),
+      ...(me.jammed ? [] : me.hand).map((card) => ({ card, down: false })),
       ...me.faceDown
         .filter((f) => CARD_DEFS[f.card.name].category !== 'defense')
         .map((f) => ({ card: f.card, down: true })),
@@ -83,9 +83,9 @@ export class Bot {
     const hidden = indices(opp.dice.length).filter((i) => i !== opp.visibleDie);
     const hiddenOpen = hidden.filter((i) => !opp.lockedAll[i]);
 
-    // 0. Overtime pays for itself, so use it when more cards are waiting.
+    // 0. Overtime is free and adds an action, so use it when more cards are waiting.
     const overtime = find('Overtime');
-    if (overtime && v.actionsLeft === 1 && options.length >= 3 && chance(0.5)) return act(overtime);
+    if (overtime && options.length >= 3 && chance(0.5)) return act(overtime);
 
     // 1. The free reroll costs no action: use it when it should help.
     if (me.canReroll && dist >= 3) {
@@ -98,10 +98,10 @@ export class Bot {
     }
 
     // 2. Far from the target: use the card that moves the total closest.
-    if (!me.jammed && dist >= 2) {
+    if (dist >= 2) {
       const fixes: Array<{ gain: number; action: Action }> = [];
       const loaded = find('Loaded Dice');
-      const rewind = find('Rewind');
+      const rethrow = find('Rethrow');
       const swap = find('Swap');
       const seen = opp.dice[opp.visibleDie];
       for (const i of free) {
@@ -112,9 +112,9 @@ export class Bot {
             if (gain >= 2) fixes.push({ gain, action: act(loaded, { die: i, value }) });
           }
         }
-        if (rewind) {
+        if (rethrow) {
           const gain = dist - Math.abs(total - mine + AVG - v.target);
-          if (gain >= 1) fixes.push({ gain: gain - 0.5, action: act(rewind, { die: i }) });
+          if (gain >= 1) fixes.push({ gain: gain - 0.5, action: act(rethrow, { die: i }) });
         }
         if (swap && seen !== null && !opp.lockedAll[opp.visibleDie]) {
           const gain = dist - Math.abs(total - mine + seen - v.target);
@@ -127,7 +127,7 @@ export class Bot {
 
     // 3. Set a defense face down.
     const defense = me.hand.find((c) => CARD_DEFS[c.name].category === 'defense');
-    if (defense && me.faceDown.length < BOT_MAX_FACE_DOWN && chance(0.75)) return this.setDown(defense, v);
+    if (defense && !me.jammed && me.faceDown.length < BOT_MAX_FACE_DOWN && chance(0.75)) return this.setDown(defense, v);
 
     // 4. High-risk cards, only when the odds look right.
     const fateSwap = find('Fate Swap');
@@ -175,7 +175,7 @@ export class Bot {
     if (stall && v.actionsPerTurn >= 2 && chance(0.4)) return act(stall);
 
     // 7. Sometimes set a random card face down as a bluff.
-    if (me.faceDown.length < BOT_MAX_FACE_DOWN && me.hand.length > 0 && chance(this.bluff)) {
+    if (!me.jammed && me.faceDown.length < BOT_MAX_FACE_DOWN && me.hand.length > 0 && chance(this.bluff)) {
       return this.setDown(rng.pick(me.hand), v);
     }
 

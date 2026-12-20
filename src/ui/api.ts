@@ -27,7 +27,7 @@ export async function post(path: string, body: unknown): Promise<{ ok: boolean; 
     if (!response.ok && !data.error) return { ok: false, error: 'The server said no.' };
     return { ok: data.ok === true, ...data };
   } catch {
-    return { ok: false, error: 'Cannot reach the game server. Is it still running?' };
+    return { ok: false, unreachable: true, error: 'Cannot reach the game server. Is it still running?' };
   }
 }
 

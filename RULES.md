@@ -63,7 +63,7 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | Category | Card | Effect |
 | --- | --- | --- |
 | Manipulation | Loaded Dice (rare) | Set one of your dice to any number. |
-| Manipulation | Rewind | Reroll one of your dice. |
+| Manipulation | Rethrow | Reroll one of your dice. |
 | Manipulation | Swap | Exchange one of your dice with one of your opponent's. |
 | Defense | Dice Shield, Lockdown, Redirect | See Responses. Linked to one of your dice. |
 | Defense | Nullify (rare) | See Responses. |
@@ -74,8 +74,8 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | Sabotage | Curse | Choose an opposing die. It is rerolled. |
 | Sabotage | Distortion | Reroll a hidden opposing die. Its owner cannot see the result until the reveal. |
 | Sabotage | Corruption | Reroll 2 random opposing dice. |
-| Sabotage | Jam | Your opponent cannot play Manipulation cards on their next turn. |
-| Tempo | Overtime (rare) | Gain 1 extra action this turn (the card itself costs no action in the end). |
+| Sabotage | Jam (max 2 per match) | Your opponent cannot play or set down any cards on their next turn. Cards they already have face down still work. You can only ever get two Jams per match. |
+| Tempo | Overtime (rare) | Gain 1 extra action this turn. Playing Overtime itself costs no action, so 1 action left becomes 2. |
 | Tempo | Stall | Your opponent has 1 fewer action on their next turn (minimum 1). Only playable when turns have 2+ actions. |
 | High risk | All In | This round's loser counts 2 losses instead of 1. Does not stack. |
 | High risk | Fate Swap (rare, once per match) | When the round is scored, you and your opponent trade totals: you are judged on theirs, and they on yours. Two Fate Swaps cancel out. You can only ever get one Fate Swap per match. |

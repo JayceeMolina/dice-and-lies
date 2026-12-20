@@ -59,8 +59,7 @@ function build(): HTMLElement {
               {},
               name,
               def.weight < 1 ? h('span', { class: 'tag' }, 'Rare') : null,
-              def.offensive ? h('span', { class: 'tag tag-off' }, 'Offensive') : null,
-              def.oncePerMatch ? h('span', { class: 'tag' }, 'Once per match') : null,
+              def.matchLimit === 1 ? h('span', { class: 'tag' }, 'Once per match') : def.matchLimit !== null ? h('span', { class: 'tag' }, `Max ${def.matchLimit} per match`) : null,
             ),
             h('dd', {}, def.text),
           );

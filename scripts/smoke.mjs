@@ -100,14 +100,20 @@ async function main() {
   if (created.ok) {
     const joined = await (await post('/api/join', { code: created.code, profile: { name: 'Second', avatar: 1 } })).json();
     check('a second player can join with the code', joined.ok === true, JSON.stringify(joined));
-    const stream = await fetch(new URL(`/api/events?room=${created.code}&token=${created.token}`, base));
+    const firstChunk = async (response) => new TextDecoder().decode((await response.body.getReader().read()).value ?? new Uint8Array());
+    const wrong = await (await post('/api/ticket', { room: created.code, token: 'nope' })).json();
+    check('a wrong token gets no ticket', wrong.ok === false && !('ticket' in wrong), JSON.stringify(wrong));
+    const ticket = await (await post('/api/ticket', { room: created.code, token: created.token })).json();
+    check('a ticket is handed out for a real seat', ticket.ok === true && typeof ticket.ticket === 'string' && !ticket.ticket.includes(created.token));
+    const stream = await fetch(new URL(`/api/events?ticket=${ticket.ticket}`, base));
     const reader = stream.body.getReader();
     const first = new TextDecoder().decode((await reader.read()).value ?? new Uint8Array());
     check('the live connection delivers the match', /"type":"state"/.test(first) || /"type":"waiting"/.test(first), first.slice(0, 80));
     await reader.cancel();
-    const noToken = await fetch(new URL(`/api/events?room=${created.code}&token=nope`, base));
-    const text = new TextDecoder().decode((await noToken.body.getReader().read()).value ?? new Uint8Array());
-    check('a wrong token gets nothing', /"type":"closed"/.test(text) && !/"state"/.test(text));
+    const reused = await firstChunk(await fetch(new URL(`/api/events?ticket=${ticket.ticket}`, base)));
+    check('a ticket works only once', /"type":"retry"/.test(reused) && !/"state"/.test(reused), reused.slice(0, 80));
+    const viaToken = await firstChunk(await fetch(new URL(`/api/events?room=${created.code}&token=${created.token}`, base)));
+    check('a seat token in the address is not accepted', /"type":"retry"/.test(viaToken) && !/"state"/.test(viaToken), viaToken.slice(0, 80));
     await post('/api/leave', { room: created.code, token: created.token });
     if (joined.ok) await post('/api/leave', { room: created.code, token: joined.token });
     pass('both players left, room closed');

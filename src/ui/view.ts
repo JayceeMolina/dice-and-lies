@@ -622,16 +622,17 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
       );
     }
   } else {
+    const jammed = v.me.jammed;
     if (def.category !== 'defense') {
       buttons.push(
-        h('button', { class: 'primary', disabled: !ctx.myTurn, onclick: () => ctx.act({ type: 'play', player: ctx.you, cardId: card.id, params }) }, 'Play card'),
+        h('button', { class: 'primary', disabled: !ctx.myTurn || jammed, onclick: () => ctx.act({ type: 'play', player: ctx.you, cardId: card.id, params }) }, 'Play card'),
       );
     }
     buttons.push(
       h(
         'button',
         {
-          disabled: !ctx.myTurn,
+          disabled: !ctx.myTurn || jammed,
           onclick: () => ctx.act({ type: 'setFaceDown', player: ctx.you, cardId: card.id, linkedDie: ui.link ?? undefined }),
         },
         'Set face down',
@@ -642,7 +643,8 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
     h('button', { class: 'ghost', onclick: () => { ui.selected = null; ctx.refresh(); } }, 'Close'),
   );
   parts.push(h('div', { class: 'btns' }, ...buttons));
-  if (!ctx.myTurn) parts.push(h('p', { class: 'muted' }, 'You can use cards on your turn.'));
+  if (!sel.down && v.me.jammed) parts.push(h('p', { class: 'muted' }, 'You are jammed: you cannot play or set down cards this turn. Cards already face down still work.'));
+  else if (!ctx.myTurn) parts.push(h('p', { class: 'muted' }, 'You can use cards on your turn.'));
   return h('div', { class: 'panel' }, ...parts);
 }
 
@@ -688,8 +690,11 @@ function status(ctx: Ctx): HTMLElement {
     case 'playing':
       if (ctx.myTurn) {
         const left = v.actionsLeft;
+        const options = v.me.jammed
+          ? 'You are jammed: you cannot play or set down cards from your hand. Cards already face down still work, or pass.'
+          : 'Play a card, set one face down, or pass.';
         body.push(
-          h('p', {}, `Your turn, ${left} ${left === 1 ? 'action' : 'actions'} left (turn ${v.turnsTaken[ctx.you] + 1} of ${v.turnCap}). Play a card, set one face down, or pass.`),
+          h('p', {}, `Your turn, ${left} ${left === 1 ? 'action' : 'actions'} left (turn ${v.turnsTaken[ctx.you] + 1} of ${v.turnCap}). ${options}`),
           timer(),
           h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: () => ctx.act({ type: 'pass', player: ctx.you }) }, 'Pass')),
         );

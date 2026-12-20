@@ -233,9 +233,10 @@ function events(req, res, url, address) {
       if (live()) res.end();
     },
   };
-  const detach = rooms.attach(url.searchParams.get('room'), url.searchParams.get('token'), sink);
+  // The address carries a one-use ticket and never the seat token, so nothing that logs addresses learns a seat.
+  const detach = rooms.attachTicket(url.searchParams.get('ticket'), sink);
   if (!detach) {
-    res.write(`data: ${JSON.stringify({ type: 'closed', reason: 'This game is no longer available.' })}\n\n`);
+    res.write(`data: ${JSON.stringify({ type: 'retry' })}\n\n`);
     return res.end();
   }
   streams.set(address, open + 1);
@@ -299,6 +300,8 @@ async function api(req, res, url, address) {
       }
       return json(res, 200, result);
     }
+    case '/api/ticket':
+      return json(res, 200, rooms.ticket(body.room, body.token));
     case '/api/act':
       return json(res, 200, rooms.act(body.room, body.token, body.action));
     case '/api/ready':
@@ -351,6 +354,8 @@ const server = createServer(async (req, res) => {
 });
 
 if (isPublic) {
+  // A small free instance cannot hold thousands of sockets. Past this, new connections wait or are refused.
+  server.maxConnections = 600;
   // A proxy keeps connections open between requests. Close ours later than it closes its own, so it never
   // sends a request down a connection we have just shut.
   server.keepAliveTimeout = 65_000;
