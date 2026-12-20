@@ -72,6 +72,10 @@ export interface PlayerState {
   losses: number;
   /** Lockdown or Desperation: nobody can change this die for the rest of the round. */
   lockedAll: boolean[];
+  /** Which of the locked dice were locked by Desperation (not Lockdown). A second Desperation may change these. */
+  lockedByDesperation: boolean[];
+  /** The player has already played Desperation this round. */
+  desperate: boolean;
   /** Distortion: the owner cannot see this die's value until the reveal. */
   blind: boolean[];
   /** Peek: the opponent has looked at this die and keeps seeing its value for the rest of the round, even if it changes. Never shown to the owner. */

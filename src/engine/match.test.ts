@@ -837,6 +837,87 @@ describe('prediction cards', () => {
     expect(mustFail(m.dispatch({ type: 'play', player: 0, cardId: again, params: { target: 1 } }))).toMatch(/already know/i);
   });
 
+  it('a second Desperation still works: it rerolls every die, the visible one too, and locks them again', () => {
+    const m = atRound(3);
+    const p = m.state.active;
+    const me = m.state.players[p];
+    me.visibleDie = 0;
+    const first = give(m, p, 'Desperation');
+    const second = give(m, p, 'Desperation');
+    const before = [...me.dice];
+    must(m.dispatch({ type: 'play', player: p, cardId: first }));
+    // The first one leaves the visible die alone and locks the hidden ones.
+    expect(me.dice[0]).toBe(before[0]);
+    expect(me.lockedAll).toEqual(me.dice.map((_, i) => i !== 0));
+    const afterFirst = [...me.dice];
+
+    const events = must(m.dispatch({ type: 'play', player: p, cardId: second }));
+    const changed = events.find((e) => e.type === 'diceChanged');
+    // Every die was rerolled, including the one the opponent sees, and the opponent is told it changed.
+    expect(changed && changed.type === 'diceChanged' ? changed.refs.map((r) => r.die).sort() : []).toEqual(me.dice.map((_, i) => i));
+    expect(me.lockedAll.every(Boolean)).toBe(true);
+    expect(me.desperate).toBe(true);
+    // Rerolled for real: across many seeds the dice do not stay put.
+    let moved = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const t = atRound(3, seed);
+      const q = t.state.active;
+      t.state.players[q].visibleDie = 0;
+      const a = give(t, q, 'Desperation');
+      const b = give(t, q, 'Desperation');
+      must(t.dispatch({ type: 'play', player: q, cardId: a }));
+      const mid = [...t.state.players[q].dice];
+      must(t.dispatch({ type: 'play', player: q, cardId: b }));
+      const now = t.state.players[q].dice;
+      if (now[0] !== mid[0]) moved++;
+      expect(now.length).toBe(mid.length);
+    }
+    expect(moved).toBeGreaterThan(10);
+    expect(afterFirst).toHaveLength(me.dice.length);
+  });
+
+  it('a second Desperation does not touch a die locked by Lockdown', () => {
+    const m = atRound(3);
+    const p = m.state.active;
+    const q: PlayerId = p === 0 ? 1 : 0;
+    const me = m.state.players[p];
+    me.visibleDie = 0;
+    setDice(m, p, [2, 3, 4, 5]);
+    // Die 1 is protected by a Lockdown from earlier in the round.
+    me.lockedAll[1] = true;
+    const first = give(m, p, 'Desperation');
+    const second = give(m, p, 'Desperation');
+    must(m.dispatch({ type: 'play', player: p, cardId: first }));
+    expect(me.dice[1]).toBe(3);
+    expect(me.lockedByDesperation).toEqual([false, false, true, true]);
+    must(m.dispatch({ type: 'play', player: p, cardId: second }));
+    expect(me.dice[1]).toBe(3);
+    expect(me.lockedAll.every(Boolean)).toBe(true);
+    expect(me.lockedByDesperation).toEqual([true, false, true, true]);
+    expect(m.state.players[q].desperate).toBe(false);
+  });
+
+  it('once locked by a second Desperation, dice resist effects, and everything resets next round', () => {
+    const m = atRound(3);
+    const p = m.state.active;
+    const q: PlayerId = p === 0 ? 1 : 0;
+    const a = give(m, p, 'Desperation');
+    const b = give(m, p, 'Desperation');
+    must(m.dispatch({ type: 'play', player: p, cardId: a }));
+    must(m.dispatch({ type: 'play', player: p, cardId: b }));
+    const curse = give(m, q, 'Curse');
+    // It is now the other player's turn.
+    expect(m.state.active).toBe(q);
+    for (const die of m.state.players[p].dice.keys()) {
+      expect(mustFail(m.dispatch({ type: 'play', player: q, cardId: curse, params: { target: die } }))).toMatch(/locked/i);
+    }
+    m.state.phase = 'betweenRounds';
+    must(m.dispatch({ type: 'nextRound' }));
+    expect(m.state.players[p].desperate).toBe(false);
+    expect(m.state.players[p].lockedAll.every((x) => !x)).toBe(true);
+    expect(m.state.players[p].lockedByDesperation.every((x) => !x)).toBe(true);
+  });
+
   it('a player is dealt Peek and Fate Swap at most once per match', () => {
     for (const name of ['Peek', 'Fate Swap'] as const) {
       for (let seed = 1; seed <= 40; seed++) {

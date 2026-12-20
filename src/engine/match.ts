@@ -31,6 +31,8 @@ function blankPlayer(): PlayerState {
     faceDown: [],
     losses: 0,
     lockedAll: [],
+    lockedByDesperation: [],
+    desperate: false,
     blind: [],
     exposed: [],
     readBonus: 0,
@@ -185,6 +187,8 @@ export class Match {
       pl.hand = keep;
       pl.faceDown = [];
       pl.lockedAll = Array(cfg.dice).fill(false);
+      pl.lockedByDesperation = Array(cfg.dice).fill(false);
+      pl.desperate = false;
       pl.blind = Array(cfg.dice).fill(false);
       pl.exposed = Array(cfg.dice).fill(false);
       pl.readBonus = 0;
@@ -538,8 +542,9 @@ export class Match {
         return ok();
       }
       case 'Desperation': {
+        // The first one rerolls the hidden dice. A later one rerolls every die, the visible one too.
         me.dice.forEach((_, i) => {
-          if (i !== me.visibleDie) plan.rerolls.push({ player, die: i });
+          if (me.desperate || i !== me.visibleDie) plan.rerolls.push({ player, die: i });
         });
         return ok();
       }
@@ -607,6 +612,17 @@ export class Match {
     const me = s.players[actor];
     const opp = s.players[other(actor)];
 
+    // A second Desperation may change what the first one locked. Dice locked by Lockdown stay locked.
+    const again = card.name === 'Desperation' && me.desperate;
+    if (again) {
+      me.dice.forEach((_, i) => {
+        if (me.lockedByDesperation[i]) {
+          me.lockedAll[i] = false;
+          me.lockedByDesperation[i] = false;
+        }
+      });
+    }
+
     const changed: DieRef[] = [];
     for (const ref of plan.rerolls) {
       if (!this.canChange(ref)) continue;
@@ -631,8 +647,12 @@ export class Match {
     switch (card.name) {
       case 'Desperation':
         me.dice.forEach((_, i) => {
-          if (i !== me.visibleDie) me.lockedAll[i] = true;
+          if ((again || i !== me.visibleDie) && !me.lockedAll[i]) {
+            me.lockedAll[i] = true;
+            me.lockedByDesperation[i] = true;
+          }
         });
+        me.desperate = true;
         break;
       case 'Read': {
         const correct = opp.dice[params.target!] === params.guess;

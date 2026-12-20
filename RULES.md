@@ -34,7 +34,7 @@ Once per round, on your own turn, you may reroll any of your unlocked dice and k
 
 - Rerolling the die your opponent can see is public: they see the new value.
 - Rerolling only hidden dice is invisible: no event, no sign, nothing changes in what the opponent sees.
-- Locked dice (Lockdown, Desperation) cannot be rerolled. A die hidden by Distortion stays hidden after a reroll.
+- Locked dice (Lockdown, Desperation) cannot be rerolled. The one exception is a second Desperation, which can change the dice the first one locked (never dice locked by a Lockdown). A die hidden by Distortion stays hidden after a reroll.
 
 ### How rounds end
 
@@ -79,7 +79,7 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | Tempo | Stall | Your opponent has 1 fewer action on their next turn (minimum 1). Only playable when turns have 2+ actions. |
 | High risk | All In | This round's loser counts 2 losses instead of 1. Does not stack. |
 | High risk | Fate Swap (rare, once per match) | When the round is scored, you and your opponent trade totals: you are judged on theirs, and they on yours. Two Fate Swaps cancel out. You can only ever get one Fate Swap per match. |
-| High risk | Desperation | Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round. |
+| High risk | Desperation | Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round. If you play a second Desperation, it rerolls all of your dice, including the one your opponent sees, and locks them again. |
 | High risk | Chaos (rare) | Reroll 1 random die from each player. |
 
 **Peek** is not offensive, so it cannot be answered. Its name appears on the table like any card, so your opponent learns that you looked, but never which die. Once you have peeked at a die you keep seeing its value for the rest of the round, even if it changes. An unused Peek stays in your hand for the next round. Each player can only ever get one Peek per match.
