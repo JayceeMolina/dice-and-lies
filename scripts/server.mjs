@@ -221,9 +221,17 @@ function events(req, res, url, address) {
     connection: 'keep-alive',
     'x-accel-buffering': 'no',
   });
+  // Writing to a stream that has just closed raises an error event, and an error event nobody listens for stops the
+  // whole server, and with it everyone's game. So: listen, and never write to a stream that is finished.
+  const live = () => !res.writableEnded && !res.destroyed;
+  res.on('error', () => undefined);
   const sink = {
-    send: (text) => res.write(`data: ${text}\n\n`),
-    close: () => res.end(),
+    send: (text) => {
+      if (live()) res.write(`data: ${text}\n\n`);
+    },
+    close: () => {
+      if (live()) res.end();
+    },
   };
   const detach = rooms.attach(url.searchParams.get('room'), url.searchParams.get('token'), sink);
   if (!detach) {
@@ -232,7 +240,9 @@ function events(req, res, url, address) {
   }
   streams.set(address, open + 1);
   streamsOpen++;
-  const beat = setInterval(() => res.write(': keep-alive\n\n'), 15_000);
+  const beat = setInterval(() => {
+    if (live()) res.write(': keep-alive\n\n');
+  }, 15_000);
   req.on('close', () => {
     clearInterval(beat);
     detach();
