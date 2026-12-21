@@ -61,6 +61,7 @@ async function main() {
   check('it cannot be framed by another site', page.headers.get('x-frame-options') === 'DENY' && /frame-ancestors 'none'/.test(csp));
   check('nosniff and no-referrer are set', page.headers.get('x-content-type-options') === 'nosniff' && page.headers.get('referrer-policy') === 'no-referrer');
   check('camera, microphone and location are switched off', /camera=\(\)/.test(page.headers.get('permissions-policy') ?? ''));
+  check("the home-screen manifest may only come from itself (manifest-src 'self')", /manifest-src 'self'/.test(csp), csp);
   if (secure) check('browsers are told to keep using https (HSTS)', /max-age=\d+/.test(page.headers.get('strict-transport-security') ?? ''));
   else warn('not https, so the HSTS check was skipped', 'a real deployment must be https');
 
@@ -69,6 +70,22 @@ async function main() {
     const r = await get(path);
     check(`${path} is not served`, r.status === 404, `status ${r.status}`);
   }
+  const manifest = await get('/manifest.webmanifest');
+  const manifestText = await manifest.text();
+  let manifestJson = null;
+  try { manifestJson = JSON.parse(manifestText); } catch { /* reported below */ }
+  check(
+    'the home-screen manifest is served as a manifest',
+    manifest.status === 200 && /application\/manifest\+json/.test(manifest.headers.get('content-type') ?? '') && manifestJson?.display === 'standalone',
+    `status ${manifest.status}, ${manifest.headers.get('content-type')}`,
+  );
+  for (const icon of manifestJson?.icons ?? []) {
+    const r = await get(`/${String(icon.src).replace(/^\.?\//, '')}`);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    const isPng = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+    check(`${icon.src} is a PNG picture`, r.status === 200 && /image\/png/.test(r.headers.get('content-type') ?? '') && isPng, `status ${r.status}, ${r.headers.get('content-type')}`);
+  }
+  check('the manifest lists its icons', (manifestJson?.icons ?? []).length >= 2, JSON.stringify(manifestJson?.icons));
   const big = await get('/vendor/three/three.core.js', { 'accept-encoding': 'gzip' });
   const tag = big.headers.get('etag');
   check('large files are compressed', big.headers.get('content-encoding') === 'gzip', `content-encoding ${big.headers.get('content-encoding')}`);

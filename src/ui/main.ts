@@ -1,13 +1,14 @@
 import { Game } from './game';
 import type { GameApi } from './game';
 import { guideIsOpen, mountGuide, toggleGuide } from './guide';
+import { LOW_TIME_BUZZ, buzz, keepAwake } from './device';
 import { createRoom, forgetGame, inviteFromAddress, inviteLink, joinRoom, lastGame, loadSession, saveSession, serverInfo, stillOpen, type ServerInfo, type Session } from './api';
 import { renderLobby, renderWaiting, type LobbyState } from './lobby';
 import { OnlineGame } from './online';
 import type { Profile } from '../net/protocol';
 import { freshUi, render } from './view';
 import { releaseStage, whenTable3dChanges } from '../table3d/stage';
-import { installSound } from '../audio/engine';
+import { installSound, sound } from '../audio/engine';
 import { holdSoundFocus } from '../audio/panel';
 
 const root = document.getElementById('app');
@@ -23,16 +24,33 @@ let ui = freshUi();
 let info: ServerInfo | null = null;
 const lobby: LobbyState = { info: null, message: '', busy: false, rejoin: null, invite: null };
 const BASE_TITLE = document.title;
+/** The clock bar turns red with this long left, and buzzes once with this long left. */
+const LOW_TIME_MS = 15_000;
+const BUZZ_AT_MS = 10_000;
 
 /** Keeps the countdown bar moving without redrawing the whole screen. */
+let warned = false;
 const tick = (): void => {
   const bar = document.querySelector<HTMLElement>('#timer > i');
   const game: GameApi | null = mode.kind === 'lobby' ? null : mode.game;
   const left = game?.msLeft() ?? null;
   if (bar && game && left !== null && game.span > 0) {
     bar.style.width = `${Math.max(0, Math.min(100, (left / game.span) * 100))}%`;
-    bar.parentElement?.classList.toggle('held', game.online?.hold != null || game.online?.offline === true);
-  }
+    const held = game.online?.hold != null || game.online?.offline === true;
+    const box = bar.parentElement;
+    box?.classList.toggle('held', held);
+    // The bar only exists while it is your move. In the last 15 seconds it turns red and counts the seconds,
+    // and at 10 a short buzz tells you, once.
+    const low = left <= LOW_TIME_MS;
+    box?.classList.toggle('low', low);
+    const secs = box?.querySelector('.secs');
+    if (secs) secs.textContent = low ? `${Math.ceil(left / 1000)}s` : '';
+    if (!low) warned = false;
+    else if (!warned && !held && left <= BUZZ_AT_MS) {
+      warned = true;
+      buzz(LOW_TIME_BUZZ, sound.effectsAudible);
+    }
+  } else if (!bar) warned = false;
 };
 
 const draw = (): void => {
@@ -53,6 +71,9 @@ const draw = (): void => {
   keepFocus();
   tick();
   syncTitle();
+  // While a game is open the screen stays on: a phone that falls asleep drops its connection.
+  keepAwake(mode.kind !== 'lobby');
+  document.body.classList.toggle('in-game', mode.kind !== 'lobby' && !(mode.kind === 'online' && mode.game.waiting));
 };
 
 /** Puts "Your turn" in the tab's title while the page is in the background, so you notice without watching it. */
@@ -157,7 +178,22 @@ mountGuide();
 installSound();
 whenTable3dChanges(draw);
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && guideIsOpen()) {
+  if (e.key === 'Escape') {
+    // The nearest thing first: an open card or reroll panel, then the guide.
+    const close = document.querySelector<HTMLButtonElement>('.seat.mine .panel .btns .ghost');
+    if (close) close.click();
+    else if (guideIsOpen()) {
+      toggleGuide();
+      draw();
+    }
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey || mode.kind === 'lobby') return;
+  if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]')) return;
+  // 1 to 9 pick the card in that place in your hand. Nothing here plays or passes: that always takes a click or a tap.
+  if (/^[1-9]$/.test(e.key)) {
+    document.querySelectorAll<HTMLButtonElement>('.seat.mine .row.hand .card')[Number(e.key) - 1]?.click();
+  } else if (e.key === 'g' || e.key === 'G') {
     toggleGuide();
     draw();
   }

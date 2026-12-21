@@ -2,6 +2,7 @@ import { CARD_DEFS } from '../engine/cards';
 import { lossesToChance } from '../engine/config';
 import type { Action, Card, CardCategory, CardName, CardParams, MatchView, PlayerId } from '../engine/types';
 import { GRACE_MS } from '../net/protocol';
+import { buzz, buzzFor } from './device';
 import { recallShot, rememberShot } from './api';
 import { CATEGORY_LABELS, inputsFor } from './cardInputs';
 import { h, type Child } from './dom';
@@ -30,9 +31,14 @@ export interface UiState {
   /** The Drink Roulette shot whose animation has started, and when it started. */
   shotSeen: number;
   shotStart: number;
+  /** When "Pass" was tapped once, so a second tap within a few seconds confirms it. 0 when it is not waiting. */
+  passAsked: number;
 }
 
-export const freshUi = (): UiState => ({ selected: null, params: {}, link: null, rerolling: null, seenFeed: 0, shotSeen: 0, shotStart: 0 });
+export const freshUi = (): UiState => ({ selected: null, params: {}, link: null, rerolling: null, seenFeed: 0, shotSeen: 0, shotStart: 0, passAsked: 0 });
+
+/** A second tap on Pass within this long confirms it. A stray tap just times out. */
+export const PASS_CONFIRM_MS = 3000;
 
 /** How long the shot animation runs. The 3D drink and the tray in the stylesheet are the same length. */
 const SHOT_ANIM_MS = DRINK_MS;
@@ -100,6 +106,10 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
   ctx.three = stage !== null;
   soundStep(ctx, shot);
 
+  // The hand scrolls sideways on a phone. A redraw must not throw it back to the first card.
+  const scrolled = Array.from(root.querySelectorAll<HTMLElement>('.cards'), (el) => el.scrollLeft);
+
+  const labelled = (long: string, short: string): Child[] => [h('span', { class: 'long' }, long), h('span', { class: 'short' }, short)];
   root.replaceChildren(
     h(
       'header',
@@ -107,23 +117,28 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
       h('h1', {}, glassSprite('full'), h('span', {}, 'Dice & Lies')),
       h('p', { class: 'round' }, `Round ${v.round}, ${v.me.dice.length} dice each, ${v.actionsPerTurn} ${v.actionsPerTurn === 1 ? 'action' : 'actions'} per turn`),
       h(
-        'button',
-        { class: 'ghost', onclick: () => { toggleGuide(); refresh(); } },
-        guideIsOpen() ? 'Hide card guide' : 'Card guide',
+        'div',
+        { class: 'tools' },
+        h(
+          'button',
+          { class: 'ghost', onclick: () => { toggleGuide(); refresh(); } },
+          ...(guideIsOpen() ? labelled('Hide card guide', 'Hide guide') : labelled('Card guide', 'Guide')),
+        ),
+        table3dEnabled() && table3dBroken()
+          ? h('button', { class: 'ghost', disabled: true, title: 'This browser cannot draw the 3D table. The flat table works the same.' }, ...labelled('3D table: unavailable', '3D: n/a'))
+          : h(
+              'button',
+              { class: 'ghost', title: 'Show or hide the 3D table', onclick: () => { setTable3d(!table3dEnabled()); refresh(); } },
+              ...(table3dEnabled() ? labelled('3D table: on', '3D: on') : labelled('3D table: off', '3D: off')),
+            ),
+        soundPanel(),
+        // On a phone only the code is shown, so the header buttons fit on one row.
+        online ? h('span', { class: 'room-chip', title: 'Room code' }, h('span', { class: 'long' }, 'Room '), online.room) : null,
+        online
+          ? h('button', { class: 'ghost', onclick: online.leave }, ...labelled('Leave game', 'Leave'))
+          : h('button', { class: 'ghost', onclick: ctx.newMatch }, ...labelled('New match', 'New')),
+        !online && onMenu ? h('button', { class: 'ghost', onclick: () => onMenu() }, 'Menu') : null,
       ),
-      table3dEnabled() && table3dBroken()
-        ? h('button', { class: 'ghost', disabled: true, title: 'This browser cannot draw the 3D table. The flat table works the same.' }, '3D table: unavailable')
-        : h(
-            'button',
-            { class: 'ghost', title: 'Show or hide the 3D table', onclick: () => { setTable3d(!table3dEnabled()); refresh(); } },
-            table3dEnabled() ? '3D table: on' : '3D table: off',
-          ),
-      soundPanel(),
-      online ? h('span', { class: 'room-chip', title: 'Room code' }, `Room ${online.room}`) : null,
-      online
-        ? h('button', { class: 'ghost', onclick: online.leave }, 'Leave game')
-        : h('button', { class: 'ghost', onclick: ctx.newMatch }, 'New match'),
-      !online && onMenu ? h('button', { class: 'ghost', onclick: () => onMenu() }, 'Menu') : null,
     ),
     h(
       'main',
@@ -133,10 +148,31 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
         { class: 'layout' },
         table(ctx),
         // Your opponent's seat is on top, the bar and the dice in the middle, and you and your cards below.
-        h('div', { class: ctx.three ? 'felt three' : 'felt' }, opponent(ctx), stage, centre(ctx), mine(ctx)),
+        // `.seats` only groups the three panels so a wide phone can put the table beside them.
+        h('div', { class: ctx.three ? 'felt three' : 'felt' }, stage, h('div', { class: 'seats' }, opponent(ctx), centre(ctx), mine(ctx))),
       ),
     ),
   );
+  root.querySelectorAll<HTMLElement>('.cards').forEach((el, i) => {
+    if (scrolled[i]) el.scrollLeft = scrolled[i];
+  });
+  keepSelectedInView(ctx);
+}
+
+/**
+ * On a phone the hand scrolls sideways and the card panel opens under it. After a card is picked, bring both into view
+ * so there is no hunting for the Play button. Only when the person just picked it, not on every redraw.
+ */
+let shownSelection: number | null = null;
+function keepSelectedInView(ctx: Ctx): void {
+  const picked = ctx.ui.selected?.cardId ?? null;
+  if (picked === shownSelection) return;
+  shownSelection = picked;
+  if (picked === null || !window.matchMedia('(max-width: 40rem), (max-height: 32rem)').matches) return;
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const behavior: ScrollBehavior = calm ? 'auto' : 'smooth';
+  document.querySelector('.card.sel')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior });
+  requestAnimationFrame(() => document.querySelector('.seat.mine .card-panel')?.scrollIntoView({ block: 'nearest', behavior }));
 }
 
 // ------------------------------------------------------------------- sound
@@ -165,6 +201,11 @@ function soundStep(ctx: Ctx, shot: Shot | null): void {
   heard = result.heard;
   sound.setTension(tensionFor(Math.max(v.me.losses, v.opponent.losses)));
   sound.playAll(result.cues);
+  // A short buzz on a phone for your turn and the shot, unless sound effects are switched off.
+  for (const c of result.cues) {
+    const pattern = buzzFor(c.cue);
+    if (pattern && (c.side === undefined || c.side === 'me')) buzz(pattern, sound.effectsAudible);
+  }
 }
 
 /** How long ago the shot began, in ms, or null once its animation is over. */
@@ -338,29 +379,33 @@ function mine(ctx: Ctx): HTMLElement {
     m.faceDown.length > 0
       ? h(
           'div',
-          { class: 'row' },
+          { class: 'row down' },
           h('h3', {}, 'Face down'),
-          ...m.faceDown.map((f) =>
-            cardEl(
-              f.card,
-              ui.selected?.cardId === f.card.id,
-              () => choose(f.card.id, true),
-              f.linkedDie !== null
-                ? `Guards die ${f.linkedDie + 1}`
-                : CARD_DEFS[f.card.name].category === 'defense'
-                  ? 'Answers any offensive card'
-                  : 'Costs an action to play',
+          h(
+            'div',
+            { class: 'cards' },
+            ...m.faceDown.map((f) =>
+              cardEl(
+                f.card,
+                ui.selected?.cardId === f.card.id,
+                () => choose(f.card.id, true),
+                f.linkedDie !== null
+                  ? `Guards die ${f.linkedDie + 1}`
+                  : CARD_DEFS[f.card.name].category === 'defense'
+                    ? 'Answers any offensive card'
+                    : 'Costs an action to play',
+              ),
             ),
           ),
         )
       : null,
     h(
       'div',
-      { class: 'row' },
+      { class: 'row hand' },
       h('h3', {}, 'Your hand'),
-      ...(m.hand.length > 0
-        ? m.hand.map((c) => cardEl(c, ui.selected?.cardId === c.id, () => choose(c.id, false)))
-        : [h('p', { class: 'muted' }, 'No cards left.')]),
+      m.hand.length > 0
+        ? h('div', { class: 'cards' }, ...m.hand.map((c) => cardEl(c, ui.selected?.cardId === c.id, () => choose(c.id, false))))
+        : h('p', { class: 'muted' }, 'No cards left.'),
     ),
     cardPanel(ctx),
   );
@@ -646,7 +691,7 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
   parts.push(h('div', { class: 'btns' }, ...buttons));
   if (!sel.down && v.me.jammed) parts.push(h('p', { class: 'muted' }, 'You are jammed: you cannot play or set down cards this turn. Cards already face down still work.'));
   else if (!ctx.myTurn) parts.push(h('p', { class: 'muted' }, 'You can use cards on your turn.'));
-  return h('div', { class: 'panel' }, ...parts);
+  return h('div', { class: 'panel card-panel' }, ...parts);
 }
 
 // ----------------------------------------------------------------- centre
@@ -658,8 +703,13 @@ function waitText(ms: number): string {
   return `${Math.ceil(seconds / 10) * 10} seconds`;
 }
 
+/** The target again, inside the bar that stays on a phone's screen, so it is never scrolled away. Hidden on a big screen. */
+function targetChip(ctx: Ctx): HTMLElement {
+  return h('span', { class: 'tgt', label: `Target ${ctx.v.target}` }, `Target ${ctx.v.target}`);
+}
+
 function timer(): HTMLElement {
-  return h('div', { class: 'timer', id: 'timer' }, h('i'));
+  return h('div', { class: 'timer', id: 'timer' }, h('i'), h('span', { class: 'secs' }));
 }
 
 function responseBody(ctx: Ctx, r: Respond): Child[] {
@@ -681,7 +731,7 @@ function responseBody(ctx: Ctx, r: Respond): Child[] {
   buttons.push(h('button', { onclick: () => ctx.act({ type: 'respond', player: ctx.you }) }, 'Let it through'));
   // The same words every time: you learn that an offensive card was played, and nothing else.
   return [
-    h('p', {}, `${ctx.oppName} played an offensive card.`),
+    h('p', {}, targetChip(ctx), `${ctx.oppName} played an offensive card.`),
     h('p', { class: 'muted' }, 'Flip a defense that fits, or let it through.'),
     timer(),
     h('div', { class: 'btns' }, ...buttons),
@@ -701,10 +751,17 @@ function status(ctx: Ctx): HTMLElement {
         const options = v.me.jammed
           ? 'You are jammed: you cannot play or set down cards from your hand. Cards already face down still work, or pass.'
           : 'Play a card, set one face down, or pass.';
+        // The first sentence is what matters at a glance. On a phone the docked bar keeps only that.
         body.push(
-          h('p', {}, `Your turn, ${left} ${left === 1 ? 'action' : 'actions'} left (turn ${v.turnsTaken[ctx.you] + 1} of ${v.turnCap}). ${options}`),
+          h(
+            'p',
+            {},
+            targetChip(ctx),
+            `Your turn, ${left} ${left === 1 ? 'action' : 'actions'} left (turn ${v.turnsTaken[ctx.you] + 1} of ${v.turnCap}). `,
+            h('span', { class: v.me.jammed ? '' : 'hint' }, options),
+          ),
           timer(),
-          h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: () => ctx.act({ type: 'pass', player: ctx.you }) }, 'Pass')),
+          h('div', { class: 'btns' }, passButton(ctx)),
         );
       } else {
         body.push(h('p', {}, `${ctx.oppName} is thinking…`));
@@ -773,10 +830,15 @@ function status(ctx: Ctx): HTMLElement {
   if (game.error) body.push(h('p', { class: 'error' }, game.error));
   const online = game.online;
   if (online?.offline) {
+    // One block, so the docked bar on a phone can give it a full-width row of its own.
     body.push(
-      h('p', { class: 'error' }, 'Connection lost. Reconnecting…'),
-      h('p', { class: 'muted' }, `If the game is waiting on you, it holds the clock for up to ${waitText(GRACE_MS)} in total this match.`),
-      h('div', { class: 'btns left' }, h('button', { onclick: () => online.retryNow() }, 'Retry now')),
+      h(
+        'div',
+        { class: 'net' },
+        h('p', { class: 'error' }, 'Connection lost. Reconnecting…'),
+        h('p', { class: 'muted' }, `If the game is waiting on you, it holds the clock for up to ${waitText(GRACE_MS)} in total this match.`),
+        h('div', { class: 'btns left' }, h('button', { onclick: () => online.retryNow() }, 'Retry now')),
+      ),
     );
   }
   if (online && online.opponent && !online.opponent.connected) {
@@ -787,12 +849,47 @@ function status(ctx: Ctx): HTMLElement {
       : waitingOnThem && v.phase !== 'roulette' && v.phase !== 'betweenRounds' && v.phase !== 'matchOver'
         ? `${ctx.oppName} is disconnected, and their reconnecting time is used up, so the clock is running.`
         : `${ctx.oppName} is disconnected.`;
-    body.push(h('p', { class: 'muted' }, text));
+    body.push(h('p', { class: 'muted net' }, text));
   }
-  const box = h('div', { class: alert ? 'status alert' : 'status' }, ...body);
+  // Only a status you can act on is docked to the bottom of a phone screen, so Pass and the answers are never out of reach.
+  const dock = (v.phase === 'playing' && ctx.myTurn) || (v.phase === 'response' && v.respond !== null);
+  const box = h('div', { class: `status${alert ? ' alert' : ''}${dock ? ' dock' : ''}${v.phase === 'response' ? ' wide' : ''}` }, ...body);
   // Lets a redraw in the middle of the shot animation carry on from where it was.
   if (anim !== null) box.style.setProperty('--el', `${anim}ms`);
   return box;
+}
+
+/**
+ * Passing cannot be taken back, and on a phone the button sits where a thumb rests. So while there are still cards to use,
+ * the first tap asks and a second tap within a few seconds passes. With nothing left to play it passes at once.
+ */
+function passButton(ctx: Ctx): HTMLElement {
+  const { ui, v } = ctx;
+  const hasOptions = v.me.hand.length > 0 || v.me.faceDown.length > 0;
+  const asked = ui.passAsked > 0 && Date.now() - ui.passAsked < PASS_CONFIRM_MS;
+  return h(
+    'button',
+    {
+      class: asked ? 'primary asking' : 'primary',
+      onclick: () => {
+        if (!hasOptions || asked) {
+          ui.passAsked = 0;
+          ctx.act({ type: 'pass', player: ctx.you });
+          return;
+        }
+        ui.passAsked = Date.now();
+        ctx.refresh();
+        // If nobody taps again, put the button back as it was.
+        setTimeout(() => {
+          if (ui.passAsked > 0 && Date.now() - ui.passAsked >= PASS_CONFIRM_MS) {
+            ui.passAsked = 0;
+            ctx.refresh();
+          }
+        }, PASS_CONFIRM_MS + 50);
+      },
+    },
+    asked ? 'Tap again to pass' : 'Pass',
+  );
 }
 
 /**

@@ -62,6 +62,22 @@ Nothing plays until your first click or key press, because browsers do not allow
 
 Every sound is **made by the page itself** (Web Audio oscillators and filtered noise, in `src/audio/`). There are no sound files, samples or downloads, so there is nothing to license, and the tune and the drum pattern were written for this project.
 
+### On a phone or tablet
+
+The game is built to be played on a phone, upright or on its side, with no app and nothing to install.
+
+- **The move bar stays in reach.** While it is your move, the bar with the target, whose turn it is, the clock and **Pass** (or the answer buttons) is pinned to the bottom of the screen in portrait, and to the top of the right-hand column in landscape. It is never scrolled out of sight.
+- **Your hand is a strip you swipe sideways.** Tap a card to pick it; the screen scrolls so its Play and Set buttons are in view. The strip keeps its place when the table redraws.
+- **Landscape puts the 3D table on the left and your seat on the right,** all on one screen with no page scroll.
+- **Big, spaced-out buttons** (at least 40 px), 16 px text boxes so iOS does not zoom in, and short header labels. The page respects the notch and the home bar.
+- **Pass asks twice.** While you still have cards to use, the first tap on Pass turns the button into **Tap again to pass** for three seconds, because a pass cannot be taken back and thumbs slip. With nothing left to play it passes at once.
+- **A low-time warning.** In the last 15 seconds the clock turns red and shows the seconds left. At 10 seconds, phones that support it give one short buzz.
+- **The screen stays on** during a game (where the browser allows it), so it does not dim while you think or wait for your friend.
+- **Vibration** gives a small tap for your turn and stronger ones for a knockout or a lost round. It follows the sound settings: if sound effects are muted or at zero, it stays still. Phones that cannot vibrate (iPhones in Safari, most desktops) simply do not.
+- **Add to Home Screen** (Share menu on iPhone, the browser menu on Android) puts a Dice & Lies icon on your phone that opens the game full screen, without the address bar.
+
+On a computer: **1** to **9** pick a card in your hand, **G** opens or closes the card guide, and **Escape** closes a card's panel (or the guide). Nothing plays or passes from the keyboard alone, so a stray key cannot cost you a turn.
+
 ### Play a friend over the internet
 
 To play with someone on another network, put the game on a free host. **`DEPLOY.md` is a step-by-step guide** (about ten minutes, on Render's free plan, no card, nothing running on your computer). You get a link. One of you chooses **Host a game** and sends the invite link (the waiting screen has a **Copy link** button; the link fills in the code for your friend) or the 4-letter code, and the other chooses **Join**.
@@ -132,11 +148,13 @@ src/ui/
   text.ts       the Drink Roulette result line, the odds wording and what "On the table" may show
   guide.ts      the Card guide panel docked on the right, built from the engine's card list
   cardInputs.ts which choices each card needs (die, target, value, ...)
+  device.ts     screen stays awake and vibration: small, guarded calls to what the browser offers
   dom.ts        tiny element builder
-web/            index.html, styles.css and the bundled font, copied into dist/ by the build
+web/            index.html, styles.css, the bundled font, the home-screen manifest and icons, copied into dist/ by the build
 scripts/
   build.mjs     compiles src/ to dist/ with TypeScript, and copies the two three.js files and its license into dist/vendor
   server.mjs    the game server: serves dist/ and runs rooms for two players (Node's own http, no packages)
+  make-icons.mjs  draws web/icons/*.png from the project's own pixel shot glass (only needed if the icon changes)
   smoke.mjs     checks a running game, local or live: headers, private files, other websites refused, a game can start
   safety-check.mjs   dependency safety check
 render.yaml     the free Render setup used by DEPLOY.md

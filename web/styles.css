@@ -124,8 +124,13 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .status.alert { box-shadow: 0 5px 0 var(--ink), inset 0 0 0 3px var(--cranberry); }
 .big { font-size: 1.7rem; }
 .btns { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; }
-.timer { height: .5rem; background: var(--ink); border-radius: 3px; overflow: hidden; margin: .4rem 0 .8rem; }
-.timer i { display: block; height: 100%; width: 100%; background: var(--amber); }
+.timer { position: relative; height: .5rem; background: var(--ink); border-radius: 3px; margin: .4rem 0 .8rem; }
+.timer i { display: block; height: 100%; width: 100%; background: var(--amber); border-radius: 3px; }
+.timer .secs { position: absolute; right: 0; bottom: 100%; margin-bottom: .1rem; font: 700 1rem/1 var(--pixel); color: #ffb3c1; }
+.timer.low i { background: var(--cranberry); }
+@media (prefers-reduced-motion: no-preference) { .timer.low:not(.held) i { animation: lowtime .9s steps(2, jump-none) infinite; } }
+@keyframes lowtime { from { opacity: 1; } to { opacity: .55; } }
+.btns button.asking { background: var(--cranberry); color: #fff; }
 /* The server holds the clock while a player reconnects: the bar stays where it is and goes quiet. */
 .timer.held i { opacity: .45; background-image: repeating-linear-gradient(90deg, transparent 0 6px, rgba(0,0,0,.35) 6px 9px); }
 .result table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -223,6 +228,7 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 /* Hand */
 .row { display: flex; flex-wrap: wrap; gap: .8rem; align-items: stretch; margin-top: 1rem; }
 .row h3 { flex-basis: 100%; font-size: 1.1rem; color: var(--muted); }
+.cards { display: flex; flex-wrap: wrap; flex: 1 1 100%; gap: .8rem; min-width: 0; }
 .card {
   display: grid; grid-template-rows: auto auto auto 1fr; align-content: start; gap: .35rem; width: 10.2rem; min-height: 15rem; padding: 0 0 .6rem; overflow: hidden;
   text-align: center; font: inherit; color: var(--ink); cursor: pointer; background: var(--cream);
@@ -298,16 +304,15 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 @media (max-width: 30rem) {
   .table { padding: .6rem; }
   .felt { padding: .6rem; margin: 6px; }
-  .card { width: calc(50% - .4rem); min-height: 14rem; }
   .die { width: 3rem; height: 3rem; }
   .shots { margin-left: 0; }
   .lobby h1 { font-size: 2.2rem; }
-  .field.invite { font-size: .95rem; max-width: 22rem; flex: 1 1 12rem; text-overflow: ellipsis; }
-.invite-box { margin: 0 0 .8rem; }
-.rejoin h2 { margin-top: 0; }
-.room-code { font-size: 3.2rem; }
+  .room-code { font-size: 3.2rem; }
   .top h1 { font-size: 1.5rem; }
 }
+.field.invite { font-size: .95rem; max-width: 22rem; flex: 1 1 12rem; text-overflow: ellipsis; }
+.invite-box { margin: 0 0 .8rem; }
+.rejoin h2 { margin-top: 0; }
 
 /* People: avatars, the room chip, and the lobby. */
 .avatar { display: inline-block; width: 2.6rem; flex: none; padding: .2rem; background: var(--ink); border-radius: 8px; box-shadow: 0 3px 0 rgba(0, 0, 0, .35); }
@@ -345,3 +350,147 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .lobby-tools .snd-box { left: auto; right: 0; }
 @media (max-width: 700px) { .snd-box, .lobby-tools .snd-box { position: fixed; left: 1rem; right: 1rem; top: 4.5rem; width: auto; max-width: 24rem; } }
 @media (max-width: 520px) { .snd-box, .lobby-tools .snd-box { max-width: none; } .snd-row { grid-template-columns: 5.6rem 1fr 4.2rem; } }
+
+/* ------------------------------------------------------------------ phones and touch
+   Two shapes: a phone held upright (narrow), and a phone held sideways (short). Both use the compact layout below.
+   Taps are never delayed, text is not resized by the browser, and the notch and home bar are kept clear. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { min-height: 100vh; min-height: 100dvh; -webkit-tap-highlight-color: transparent; }
+button, .card, .field, summary { touch-action: manipulation; }
+.top { padding-left: max(1.25rem, env(safe-area-inset-left)); padding-right: max(1.25rem, env(safe-area-inset-right)); }
+.table { padding-left: max(1.25rem, env(safe-area-inset-left)); padding-right: max(1.25rem, env(safe-area-inset-right)); padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+.tools { display: contents; }
+.short, .tgt { display: none; }
+.hand-note { display: none; }
+/* The big swirling background turns all the time. On a phone that is battery for nothing, so it stands still. */
+@media (max-width: 40rem) { body::before { animation: none; } }
+
+@media (max-width: 40rem), (orientation: landscape) and (max-height: 34rem) {
+  .long { display: none; }
+  .short { display: inline; }
+  input, .field { font-size: max(16px, 1.1rem); }
+
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+  .tools button:not(.card), .tools .snd-toggle { min-height: 2.5rem; padding: .25rem .6rem; font-size: 1rem; box-shadow: 0 3px 0 var(--ink); }
+  .room-chip { font-size: 1rem; padding: .1rem .5rem; }
+
+  /* What happened last: a thin strip of chips. */
+  .feed { padding: .4rem .55rem .5rem; border-radius: 10px; box-shadow: 0 3px 0 var(--ink), inset 0 0 0 2px var(--edge); }
+  .feed h2 { margin: 0 0 .25rem; font-size: 1rem; }
+  .feed > p { margin: 0; font-size: .9rem; }
+  .feed ol { display: flex; overflow-x: auto; gap: .4rem; padding-bottom: .25rem; }
+  .entry { flex: 0 0 10rem; padding: .25rem .5rem .3rem; font-size: .85rem; border-left-width: 5px; }
+  .entry .name, .entry.newest .name { font-size: 1.05rem; }
+
+  /* Seats: names, tolerance and a line of facts, in less room. */
+  .felt { gap: .5rem; padding: .5rem; margin: 5px; border-radius: 16px; box-shadow: 0 0 0 5px var(--wood), 0 0 0 8px var(--ink), 0 8px 0 8px #0c0613, inset 0 0 30px var(--felt-dark); }
+  .seat, .felt.three .seat { padding: .5rem .65rem .6rem; border-radius: 10px; box-shadow: 0 3px 0 var(--ink), inset 0 0 0 2px var(--edge); }
+  .seat-head { gap: .15rem .55rem; }
+  .seat-head h2 { font-size: 1.15rem; }
+  .seat-head .avatar { width: 1.9rem; padding: .15rem; }
+  .shots { flex: 1 1 100%; margin-left: 0; gap: .1rem .45rem; }
+  .glasses li { width: 1.05rem; }
+  .tol, .odds { font-size: .82rem; }
+  .tally { margin: .15rem 0 0; font-size: .85rem; }
+  .notes { margin: .3rem 0 0; gap: .2rem .35rem; }
+  .note { font-size: .85rem; padding: 0 .4rem .05rem; }
+  .total { margin: .15rem 0 .4rem; } .total strong { font-size: 1.6rem; }
+
+  /* The strip of cards scrolls sideways, so the hand is one row high however many cards there are. */
+  .row { margin-top: .5rem; gap: .1rem; }
+  .row h3 { font-size: 1rem; }
+  .cards { flex-wrap: nowrap; overflow-x: auto; gap: .55rem; padding: .85rem .6rem 1rem; margin: 0 -.65rem; scroll-snap-type: x proximity; scroll-padding-inline: .6rem; overscroll-behavior-x: contain; scrollbar-width: none; flex-basis: auto; width: calc(100% + 1.3rem); }
+  .cards::-webkit-scrollbar { display: none; }
+  .cards .card { flex: 0 0 8.4rem; width: 8.4rem; min-height: 0; scroll-snap-align: center; box-shadow: 0 4px 0 var(--ink); }
+  .card:hover:not(:disabled) { transform: none; box-shadow: 0 4px 0 var(--ink); }
+  .card.sel, .card.sel:hover:not(:disabled) { transform: translateY(-8px); box-shadow: 0 0 0 4px var(--amber), 0 12px 0 var(--ink); }
+  .card .txt { font-size: .8rem; }
+  .card b { font-size: 1.1rem; }
+  .panel { margin-top: .6rem; padding: .7rem .8rem; scroll-margin-bottom: 9rem; }
+  .btns button:not(.card), .panel button:not(.card) { min-height: 2.75rem; }
+  .opt { min-height: 2.75rem; }
+
+  /* Everything that is not a seat or the table is a direct child of the board, so the action bar can dock. */
+  .centre, .centre.three { display: contents; }
+  .seats > .seat.theirs { order: 1; }
+  .stage { order: 2; }
+  .plate { order: 3; align-self: center; }
+  .centre .status { order: 4; max-width: none; }
+  .seats > .seat.mine { order: 5; }
+  .felt.three .plate { display: none; }
+  .felt.three .tgt { display: inline-block; }
+  .plate:not(.slim) { width: 6.2rem; height: 6.2rem; } .plate:not(.slim) strong { font-size: 2.6rem; }
+
+  /* The bar with the turn, the clock and Pass stays at the bottom of the screen while it is your move. */
+  .status.dock {
+    order: 9; position: sticky; bottom: max(.4rem, env(safe-area-inset-bottom)); z-index: 4;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .3rem .7rem;
+    padding: .5rem .7rem .6rem; border-radius: 12px; max-height: 42vh; max-height: 42dvh; overflow-y: auto;
+    box-shadow: 0 4px 0 var(--ink), inset 0 0 0 2px var(--edge), 0 -10px 16px rgba(8, 3, 14, .55);
+  }
+  .status.dock.alert { box-shadow: 0 4px 0 var(--ink), inset 0 0 0 3px var(--cranberry), 0 -10px 16px rgba(8, 3, 14, .55); }
+  .status.dock p { margin: 0; font-size: .95rem; line-height: 1.25; }
+  .status.dock .hint { display: none; }
+  .status.dock .tgt { margin-right: .5rem; padding: 0 .45rem; background: var(--cranberry); color: #fff; border: 2px solid var(--ink); border-radius: 6px; font: 700 1rem var(--pixel); white-space: nowrap; }
+  .status.dock .timer { grid-column: 1 / -1; order: 5; margin: .5rem 0 0; height: .4rem; }
+  .status.dock .secs { bottom: 100%; margin-bottom: .15rem; }
+  .status.dock .btns { justify-content: flex-end; }
+  .status.dock.wide { grid-template-columns: minmax(0, 1fr); }
+  .status.dock.wide .btns { justify-content: stretch; }
+  .status.dock.wide .btns button { flex: 1 1 8rem; }
+  .status.dock > .btns:not(:last-child) { grid-column: 2; }
+  /* Connection notes (yours lost, or your opponent's) take a full row under the turn, not a slot beside it. */
+  .status.dock > .net.net { grid-column: 1 / -1; }
+  .status.dock .net .muted { font-size: .85rem; }
+  .status.dock .net .btns { justify-content: flex-start; }
+  .status.dock .net .btns button { min-height: 2.5rem; }
+}
+
+/* A phone held upright: the board is one column and the page scrolls. */
+@media (max-width: 40rem) {
+  .top { padding: .45rem max(.7rem, env(safe-area-inset-right)) .5rem max(.7rem, env(safe-area-inset-left)); gap: .3rem .6rem; }
+  .top h1 { font-size: 1.35rem; gap: .45rem; text-shadow: 2px 2px 0 var(--ink); }
+  .top h1 .sprite { width: 1.3rem; }
+  .round { flex: 1 1 8rem; font-size: .82rem; line-height: 1.2; text-align: right; }
+  .tools { flex: 1 1 100%; }
+  .table { padding: .45rem max(.45rem, env(safe-area-inset-right)) max(.8rem, env(safe-area-inset-bottom)) max(.45rem, env(safe-area-inset-left)); }
+  .layout { gap: .5rem; }
+  .felt { display: flex; flex-direction: column; }
+  .seats { display: contents; }
+  .stage { aspect-ratio: 4 / 3; min-height: 0; max-height: none; }
+}
+
+/* A phone held sideways: the table on the left, your seat and cards on the right, and no scrolling of the whole page. */
+@media (orientation: landscape) and (max-height: 34rem) {
+  body.in-game { height: 100vh; height: 100dvh; overflow: hidden; }
+  body.in-game #app { height: 100%; display: flex; flex-direction: column; }
+  body.in-game .top { flex: none; padding-top: .25rem; padding-bottom: .25rem; gap: .25rem .6rem; border-bottom-width: 3px; }
+  body.in-game .top h1 { font-size: 1.15rem; gap: .35rem; text-shadow: 2px 2px 0 var(--ink); }
+  body.in-game .top h1 .sprite { width: 1.1rem; }
+  body.in-game .round { display: none; }
+  body.in-game .tools { margin-left: auto; }
+  body.in-game .tools button:not(.card), body.in-game .tools .snd-toggle { min-height: 2.5rem; padding: .1rem .55rem; font-size: .95rem; }
+  body.in-game .table { flex: 1 1 auto; min-height: 0; display: flex; padding-top: .35rem; padding-bottom: max(.45rem, env(safe-area-inset-bottom)); max-width: none; margin: 0; width: 100%; }
+  body.in-game .layout { flex: 1 1 auto; min-height: 0; width: 100%; grid-template-rows: auto minmax(0, 1fr); gap: .35rem; align-items: stretch; }
+  body.in-game .feed { padding: .15rem .4rem .2rem; border-radius: 8px; box-shadow: 0 2px 0 var(--ink), inset 0 0 0 2px var(--edge); }
+  body.in-game .feed h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  body.in-game .feed > p { font-size: .85rem; }
+  body.in-game .feed ol { gap: .3rem; padding-bottom: .15rem; }
+  body.in-game .entry { display: flex; align-items: baseline; gap: .4rem; flex: 0 0 auto; padding: .1rem .5rem .15rem; white-space: nowrap; }
+  body.in-game .entry .name, body.in-game .entry.newest .name { font-size: .95rem; }
+  body.in-game .entry .cat { display: none; }
+  body.in-game .entry .back { height: 1rem; width: .75rem; margin-right: .2rem; }
+  body.in-game .felt { min-height: 0; margin: 4px; padding: .4rem; border-radius: 12px; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: .5rem; grid-template-rows: minmax(0, 1fr); box-shadow: 0 0 0 4px var(--wood), 0 0 0 6px var(--ink), inset 0 0 24px var(--felt-dark); }
+  body.in-game .stage { grid-column: 1; grid-row: 1; order: 0; height: 100%; aspect-ratio: auto; min-height: 0; max-height: none; }
+  /* position:relative makes this the containing block for the screen-reader-only (absolute) dice lists inside, so they are clipped by the scroller instead of stretching the page. */
+  body.in-game .seats { position: relative; grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: .45rem; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: .05rem .15rem .35rem 0; }
+  body.in-game .seats > *, body.in-game .seats .status, body.in-game .seats .plate { flex: none; }
+  body.in-game .felt:not(.three) .seats { grid-column: 1 / -1; }
+  /* Your move comes first in the column, then your cards, then what you know about your opponent. */
+  body.in-game .centre .status, body.in-game .centre .status.result { order: 0; }
+  body.in-game .seats > .seat.mine { order: 1; }
+  body.in-game .seats > .seat.theirs { order: 2; }
+  body.in-game .status.dock { top: 0; bottom: auto; }
+  body.in-game .seat.theirs .notes, body.in-game .seat.theirs .tally { display: none; }
+  body.in-game .cards .card { flex-basis: 7.6rem; width: 7.6rem; min-height: 0; }
+}

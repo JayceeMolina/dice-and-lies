@@ -52,6 +52,12 @@ class SoundSystem {
     return this.s;
   }
 
+  /** False when sound effects (or everything) are switched off. Vibration follows it, so one setting quiets both. */
+  get effectsAudible(): boolean {
+    const { muted, volume } = this.s;
+    return !muted.all && !muted.effects && volume.master > 0 && volume.effects > 0;
+  }
+
   /** True once the browser has let us make noise. */
   get ready(): boolean {
     return this.ac !== null && this.ac.state !== 'closed';

@@ -70,6 +70,17 @@ All sound is made by the page itself, so it adds no package, no file and no conn
 - **One small saved setting:** the sliders and mutes are kept in this browser's `localStorage` under `dal-sound`. It holds numbers and true/false values only. Each value is checked when it is read: anything that is not a number or true/false (a hand-edited or damaged value) is ignored and that setting keeps its default, and numbers are clamped to 0 to 1.
 - **Volume is bounded:** every level is clamped to 0 to 1, there is one master gain, and all of it passes through a compressor before the speakers, so no setting can make it painfully loud.
 
+## 3c. Phones and home-screen install
+
+Making the game work well on a phone added no package, no permission prompt and no stored data.
+
+- **Add to Home Screen** uses a plain `web/manifest.webmanifest` and three PNG icons, all ordinary files served from the game's own origin. The Content Security Policy allows the manifest only from itself (`manifest-src 'self'`), and `npm run check:server` checks that header and that the manifest and icons come back with the right types. The icons are drawn by `scripts/make-icons.mjs` from the project's own pixel art, with no image library.
+- **No service worker, no offline cache.** The page does not register one, so nothing is stored on the phone to go stale or to be tampered with later, and a new version is always the one the server sends.
+- **Screen Wake Lock** keeps the screen on during a game. It needs no permission prompt, sends and stores nothing, is released when the game ends and when the tab is hidden, and a browser without it is simply skipped.
+- **Vibration** is a plain call that does nothing where it is not supported. The patterns are fixed and short (a few hundred milliseconds at most), and it stays off when sound effects are muted, so it cannot be used to annoy anyone.
+- **Keyboard shortcuts** only select a card or open or close a panel. They are ignored while typing in a box and with Ctrl, Cmd or Alt held, and none of them plays or passes, so a stray key cannot make a move.
+- **Nothing new is saved.** None of this adds a key to `localStorage` or `sessionStorage`; the keys the game already used are unchanged.
+
 ## 4. Checks you can run
 
 ```bash
