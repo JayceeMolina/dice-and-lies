@@ -89,6 +89,75 @@ describe('cleaning what clients send', () => {
     expect(cleanAction({ type: 'reroll', dice: Array(11).fill(0) }, 0)).toBeNull();
     expect(cleanAction('pass', 0)).toBeNull();
   });
+
+  it('rebuilds a hand choice from the six categories only, and refuses anything odd', () => {
+    const picks = { manipulation: 1, defense: 2, prediction: 0, sabotage: 1, tempo: 0, highrisk: 0 };
+    expect(cleanAction({ type: 'chooseHand', player: 0, picks: { ...picks, extra: 9 } }, 1)).toEqual({ type: 'chooseHand', player: 1, picks });
+    expect(cleanAction({ type: 'chooseHand', picks: { ...picks, defense: -1 } }, 0)).toBeNull();
+    expect(cleanAction({ type: 'chooseHand', picks: { ...picks, defense: 1.5 } }, 0)).toBeNull();
+    expect(cleanAction({ type: 'chooseHand', picks: { ...picks, defense: '2' } }, 0)).toBeNull();
+    expect(cleanAction({ type: 'chooseHand', picks: { ...picks, defense: 99 } }, 0)).toBeNull();
+    expect(cleanAction({ type: 'chooseHand', picks: { manipulation: 4 } }, 0)).toBeNull();
+    expect(cleanAction({ type: 'chooseHand', picks: [1, 2, 3] }, 0)).toBeNull();
+    expect(cleanAction({ type: 'chooseHand', picks: null }, 0)).toBeNull();
+    expect(cleanAction({ type: 'chooseHand' }, 0)).toBeNull();
+  });
+});
+
+describe('choosing hands online', () => {
+  const room = () => twoPlayers(new Rooms({ newMatch: () => new Match({ seed: 7, chooseHands: true }) }));
+  const hand = { manipulation: 1, defense: 1, prediction: 1, sabotage: 1, tempo: 0, highrisk: 0 };
+
+  it('starts in the deal, shows each player only whether the other has chosen, and starts when both have', () => {
+    const t = room();
+    expect(lastState(t.sa).view.phase).toBe('betweenRounds');
+    expect(lastState(t.sa).view.deal).toMatchObject({ chosen: false, opponentChosen: false });
+    expect(t.rooms.act(t.code, t.a.token, { type: 'chooseHand', picks: hand })).toEqual({ ok: true });
+    expect(lastState(t.sa).view.deal).toMatchObject({ chosen: true, opponentChosen: false });
+    expect(lastState(t.sb).view.deal).toMatchObject({ chosen: false, opponentChosen: true });
+    // A second try is refused, and so is a hand that breaks the limits.
+    expect(t.rooms.act(t.code, t.a.token, { type: 'chooseHand', picks: hand })).toMatchObject({ ok: false });
+    expect(t.rooms.act(t.code, t.b.token, { type: 'chooseHand', picks: { ...hand, tempo: 4, manipulation: 0, defense: 0, prediction: 0, sabotage: 0 } })).toMatchObject({ ok: false });
+    expect(t.rooms.act(t.code, t.b.token, { type: 'chooseHand', picks: hand })).toEqual({ ok: true });
+    const a = lastState(t.sa).view;
+    expect(a.phase).toBe('playing');
+    expect(a.round).toBe(1);
+    expect(a.me.hand).toHaveLength(4);
+    expect(a.opponent.unplayed).toEqual(hand);
+    // The feed starts clean for the new round.
+    expect(lastState(t.sa).feed).toEqual([]);
+  });
+
+  it('pressing ready does not skip the choice', () => {
+    const t = room();
+    t.rooms.ready(t.code, t.a.token);
+    t.rooms.ready(t.code, t.b.token);
+    expect(lastState(t.sa).view.phase).toBe('betweenRounds');
+    expect(lastState(t.sa).view.round).toBe(0);
+  });
+
+  it('deals a fair random hand to a player who does not choose in time, and starts the round', () => {
+    vi.useFakeTimers();
+    const t = room();
+    t.rooms.act(t.code, t.a.token, { type: 'chooseHand', picks: hand });
+    vi.advanceTimersByTime(NEXT_ROUND_STALL_MS - 1000);
+    expect(lastState(t.sb).view.phase).toBe('betweenRounds');
+    vi.advanceTimersByTime(2000);
+    const b = lastState(t.sb).view;
+    expect(b.phase).toBe('playing');
+    expect(b.me.hand).toHaveLength(4);
+    expect(b.opponent.unplayed).toEqual(hand);
+  });
+
+  it('deals for both when neither chooses', () => {
+    vi.useFakeTimers();
+    const t = room();
+    vi.advanceTimersByTime(NEXT_ROUND_STALL_MS + 10);
+    const v = lastState(t.sa).view;
+    expect(v.phase).toBe('playing');
+    expect(v.me.hand).toHaveLength(4);
+    expect(v.opponent.handSize).toBe(4);
+  });
 });
 
 describe('rooms', () => {

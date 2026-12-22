@@ -8,6 +8,9 @@ export type CardCategory =
   | 'tempo'
   | 'highrisk';
 
+/** How many cards, per category. Used for a hand's shape and for the cards you choose to take from each stack. */
+export type Picks = Record<CardCategory, number>;
+
 export type CardName =
   | 'Loaded Dice'
   | 'Rethrow'
@@ -126,6 +129,8 @@ export interface RoundResult {
   winner: PlayerId | null;
   loser: PlayerId | null;
   revealedFaceDown: [Card[], Card[]];
+  /** The cards each player still held, not played and not set down. Shown to both when the round ends. */
+  revealedHand: [Card[], Card[]];
 }
 
 export type Phase =
@@ -157,6 +162,29 @@ export interface MatchState {
   roulette: { player: PlayerId; chance: number; lossesAfter: number } | null;
   winner: PlayerId | null;
   nextCardId: number;
+  /** The six stacks the cards are dealt from. The order of `cards` is secret: the last one is drawn first. */
+  stacks: Record<CardCategory, StackState>;
+  /** Cards that left the match for good (a vanishing card that was played). */
+  burned: CardName[];
+  /** Cards named on the table this round: played face up, or a defense that answered. They leave play when the round ends. */
+  table: Card[];
+  /** Set while the players are choosing their hands for the next round (only when hands are chosen). */
+  deal: DealState | null;
+}
+
+export interface StackState {
+  cards: CardName[];
+  /** Cards put aside after rounds. They are public, and are shuffled back in when the stack runs low. */
+  discard: CardName[];
+}
+
+export interface DealState {
+  /** What each player has taken from each stack. Null until they lock it in. Hidden from the other player until both have. */
+  picks: [Picks | null, Picks | null];
+  /** How many cards each player is dealt (the loser of the last round gets one more). */
+  handSizes: [number, number];
+  /** Stacks that were shuffled together with their discards just now. */
+  reshuffled: CardCategory[];
 }
 
 export type Action =
@@ -171,6 +199,8 @@ export type Action =
   /** Sent by the clock when the turn time runs out. */
   | { type: 'timeout' }
   | { type: 'spinRoulette' }
+  /** Between rounds: lock in how many cards you take from each stack. The round starts when both players have. */
+  | { type: 'chooseHand'; player: PlayerId; picks: Picks }
   | { type: 'nextRound' };
 
 /**
@@ -203,6 +233,10 @@ export type GameEvent =
   | { type: 'predictionHit'; player: PlayerId }
   | { type: 'predictionMissed'; player: PlayerId }
   | { type: 'cardsDrawn'; player: PlayerId; count: number }
+  /** A stack ran low and was shuffled together with its discards. */
+  | { type: 'stackReshuffled'; category: CardCategory }
+  /** The hands are dealt. How many cards each player took from each stack is public; which cards they are is not. */
+  | { type: 'handsDealt'; shapes: [Picks, Picks] }
   | { type: 'roundEnded'; result: RoundResult }
   | { type: 'rouletteSpun'; player: PlayerId; chance: number; eliminated: boolean }
   | { type: 'matchOver'; winner: PlayerId };
@@ -215,6 +249,8 @@ export type Result = { ok: true; events: GameEvent[] } | { ok: false; error: str
  */
 export interface Replay {
   seed: number;
+  /** True when the players chose their hands (`chooseHand` actions are part of `actions`). */
+  chooseHands?: boolean;
   actions: Action[];
 }
 
@@ -251,10 +287,21 @@ export interface MatchView {
     visibleDie: number;
     handSize: number;
     faceDownCount: number;
+    /**
+     * What your opponent still holds, hand and face-down together, by category: the hand they took from the stacks,
+     * less what they have played since. Public, because both are. The cards themselves are not.
+     */
+    unplayed: Picks;
     losses: number;
     lockedAll: boolean[];
     jammed: boolean;
   };
+  /** Cards left in each stack. Public. */
+  stackSizes: Record<CardCategory, number>;
+  /** The count: where every copy of every card is, as far as you are allowed to know. */
+  count: CardCount;
+  /** Set between rounds while hands are being chosen. */
+  deal: DealView | null;
   /** True while someone has to answer an attack. Both players see the same pause. */
   waitingOnResponse: boolean;
   /**
@@ -267,4 +314,30 @@ export interface MatchView {
   roulette: { player: PlayerId; chance: number; lossesAfter: number } | null;
   lastResult: RoundResult | null;
   winner: PlayerId | null;
+}
+
+/** Where the copies of each card are, as far as one player may know. Names that do not appear have a count of 0. */
+export interface CardCount {
+  /** Copies lying in the open: in the discard piles, or named on the table this round. */
+  open: Partial<Record<CardName, number>>;
+  /** Copies that left the match for good. */
+  gone: Partial<Record<CardName, number>>;
+  /** Copies you hold, face up or face down (including one you have just played and that is waiting to be answered). */
+  mine: Partial<Record<CardName, number>>;
+}
+
+export interface DealView {
+  /** How many cards you take. */
+  handSize: number;
+  opponentHandSize: number;
+  /** The most you may take from each stack. */
+  limits: Picks;
+  /** You have locked in your choice. */
+  chosen: boolean;
+  /** Your opponent has locked in theirs (not what it is). */
+  opponentChosen: boolean;
+  /** Stacks that were just shuffled together with their discards. */
+  reshuffled: CardCategory[];
+  /** Exactly what is left in each stack. Everyone can work it out from the discards, so it is no secret. */
+  stacks: Record<CardCategory, Partial<Record<CardName, number>>>;
 }

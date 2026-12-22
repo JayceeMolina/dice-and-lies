@@ -702,34 +702,6 @@ describe('manipulation cards', () => {
     expect(m2.viewFor(0).opponent.jammed).toBe(true);
   });
 
-  it('a player is dealt at most two Jams per match, and some players do get two', () => {
-    let most = 0;
-    for (let seed = 1; seed <= 150; seed++) {
-      const m = new Match({ seed });
-      const ids: [Set<number>, Set<number>] = [new Set(), new Set()];
-      for (let round = 1; round <= 10; round++) {
-        for (const p of [0, 1] as const) {
-          for (const c of m.state.players[p].hand) if (c.name === 'Jam') ids[p].add(c.id);
-        }
-        m.state.phase = 'betweenRounds';
-        if (round < 10) must(m.dispatch({ type: 'nextRound' }));
-      }
-      for (const p of [0, 1] as const) {
-        expect(ids[p].size, `seed ${seed}`).toBeLessThanOrEqual(2);
-        most = Math.max(most, ids[p].size);
-      }
-    }
-    expect(most).toBe(2);
-  });
-
-  it('an unused Jam comes back next round and counts toward the limit of two', () => {
-    const m = new Match({ seed: 5 });
-    const kept = give(m, 0, 'Jam');
-    m.state.phase = 'betweenRounds';
-    must(m.dispatch({ type: 'nextRound' }));
-    expect(m.state.players[0].hand.some((c) => c.id === kept)).toBe(true);
-  });
-
   it('Desperation rerolls hidden dice and locks them against every effect', () => {
     const m = setup();
     setDice(m, 0, [3, 3, 3]);
@@ -811,18 +783,6 @@ describe('prediction cards', () => {
     m.state.active = 1;
     m.state.players[1].dice[1] = 5;
     expect(m.viewFor(0).opponent.dice[1]).toBe(5);
-  });
-
-  it('an unused Peek carries over to the next round, in hand or face down', () => {
-    const m = setup();
-    const a = give(m, 0, 'Peek');
-    const b = give(m, 1, 'Peek');
-    m.state.players[1].hand = m.state.players[1].hand.filter((c) => c.id !== b);
-    m.state.players[1].faceDown.push({ card: { id: b, name: 'Peek' }, linkedDie: null });
-    m.state.phase = 'betweenRounds';
-    must(m.dispatch({ type: 'nextRound' }));
-    expect(m.state.players[0].hand.some((c) => c.id === a)).toBe(true);
-    expect(m.state.players[1].hand.some((c) => c.id === b)).toBe(true);
   });
 
   it('Peek is not an offensive card and cannot target a die you already know', () => {
@@ -918,35 +878,6 @@ describe('prediction cards', () => {
     expect(m.state.players[p].lockedByDesperation.every((x) => !x)).toBe(true);
   });
 
-  it('a player is dealt Peek and Fate Swap at most once per match', () => {
-    for (const name of ['Peek', 'Fate Swap'] as const) {
-      for (let seed = 1; seed <= 40; seed++) {
-        const m = new Match({ seed });
-        const ids: [Set<number>, Set<number>] = [new Set(), new Set()];
-        for (let round = 1; round <= 8; round++) {
-          for (const p of [0, 1] as const) {
-            for (const c of m.state.players[p].hand) if (c.name === name) ids[p].add(c.id);
-          }
-          m.state.phase = 'betweenRounds';
-          if (round < 8) must(m.dispatch({ type: 'nextRound' }));
-        }
-        expect(ids[0].size, `${name} seed ${seed}`).toBeLessThanOrEqual(1);
-        expect(ids[1].size, `${name} seed ${seed}`).toBeLessThanOrEqual(1);
-      }
-    }
-  });
-
-  it('an unused Fate Swap, in hand or face down, comes back next round and is not dealt again', () => {
-    const m = new Match({ seed: 3 });
-    const inHand = give(m, 0, 'Fate Swap');
-    m.state.players[1].faceDown.push({ card: { id: m.state.nextCardId++, name: 'Fate Swap' }, linkedDie: null });
-    m.state.phase = 'betweenRounds';
-    must(m.dispatch({ type: 'nextRound' }));
-    expect(m.state.players[0].hand.some((c) => c.id === inHand)).toBe(true);
-    expect(m.state.players[1].hand.filter((c) => c.name === 'Fate Swap')).toHaveLength(1);
-    expect(m.state.players[1].faceDown).toHaveLength(0);
-  });
-
   it('Double Agent draws a card on a correct category and only works once', () => {
     const m = setup();
     const agent = give(m, 0, 'Double Agent');
@@ -1021,7 +952,8 @@ describe('public log, replays and timeouts', () => {
   it('records turn changes with the actions available', () => {
     const m = new Match({ seed: 2 });
     expect(m.publicLog[0]).toMatchObject({ type: 'roundStarted' });
-    expect(m.publicLog[1]).toMatchObject({ type: 'turnChanged', actionsLeft: 1 });
+    expect(m.publicLog[1]).toMatchObject({ type: 'handsDealt' });
+    expect(m.publicLog[2]).toMatchObject({ type: 'turnChanged', actionsLeft: 1 });
     must(m.dispatch({ type: 'pass', player: m.state.active }));
     expect(m.publicLog.filter((e) => e.type === 'turnChanged')).toHaveLength(2);
   });

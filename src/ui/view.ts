@@ -1,10 +1,11 @@
-import { CARD_DEFS } from '../engine/cards';
-import { lossesToChance } from '../engine/config';
+import { CARD_DEFS, CATEGORIES } from '../engine/cards';
+import { lossesToChance, roundConfig } from '../engine/config';
 import type { Action, Card, CardCategory, CardName, CardParams, MatchView, PlayerId } from '../engine/types';
 import { GRACE_MS } from '../net/protocol';
 import { buzz, buzzFor } from './device';
 import { recallShot, rememberShot } from './api';
 import { CATEGORY_LABELS, inputsFor } from './cardInputs';
+import { dealPanel, type DealUi } from './deal';
 import { h, type Child } from './dom';
 import type { GameApi } from './game';
 import type { Shot } from './text';
@@ -20,7 +21,7 @@ import { soundPanel } from '../audio/panel';
 import { tensionFor } from '../audio/music';
 
 /** What you have selected on screen. Lives only in the browser, never in the engine. */
-export interface UiState {
+export interface UiState extends DealUi {
   selected: { cardId: number; down: boolean } | null;
   params: CardParams;
   link: number | null;
@@ -35,7 +36,7 @@ export interface UiState {
   passAsked: number;
 }
 
-export const freshUi = (): UiState => ({ selected: null, params: {}, link: null, rerolling: null, seenFeed: 0, shotSeen: 0, shotStart: 0, passAsked: 0 });
+export const freshUi = (): UiState => ({ selected: null, params: {}, link: null, rerolling: null, seenFeed: 0, shotSeen: 0, shotStart: 0, passAsked: 0, picks: null, picksRound: -1, lastPicks: null });
 
 /** A second tap on Pass within this long confirms it. A stray tap just times out. */
 export const PASS_CONFIRM_MS = 3000;
@@ -82,7 +83,11 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
         if (card) noteCardOrigin(card.name, document.querySelector('.card.sel'));
       }
       const result = game.act(action);
-      if (result.ok) Object.assign(ui, freshUi(), { seenFeed: ui.seenFeed });
+      if (result.ok) {
+        // Locking in a hand keeps the choice on screen (if the server turns it down, it is still there to fix).
+        const keep = action.type === 'chooseHand' ? { picks: ui.picks, picksRound: ui.picksRound } : {};
+        Object.assign(ui, freshUi(), { seenFeed: ui.seenFeed, lastPicks: ui.lastPicks }, keep);
+      }
       refresh();
     },
     newMatch: () => {
@@ -115,14 +120,14 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
       'header',
       { class: 'top' },
       h('h1', {}, glassSprite('full'), h('span', {}, 'Dice & Lies')),
-      h('p', { class: 'round' }, `Round ${v.round}, ${v.me.dice.length} dice each, ${v.actionsPerTurn} ${v.actionsPerTurn === 1 ? 'action' : 'actions'} per turn`),
+      h('p', { class: 'round' }, roundLine(v)),
       h(
         'div',
         { class: 'tools' },
         h(
           'button',
           { class: 'ghost', onclick: () => { toggleGuide(); refresh(); } },
-          ...(guideIsOpen() ? labelled('Hide card guide', 'Hide guide') : labelled('Card guide', 'Guide')),
+          guideIsOpen() ? 'Hide guide' : 'Guide',
         ),
         table3dEnabled() && table3dBroken()
           ? h('button', { class: 'ghost', disabled: true, title: 'This browser cannot draw the 3D table. The flat table works the same.' }, ...labelled('3D table: unavailable', '3D: n/a'))
@@ -164,6 +169,15 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
  * so there is no hunting for the Play button. Only when the person just picked it, not on every redraw.
  */
 let shownSelection: number | null = null;
+/** The header line. Between rounds it looks ahead to the round you are choosing cards for. */
+function roundLine(v: MatchView): string {
+  const cfg = v.deal ? roundConfig(v.round + 1) : null;
+  const round = v.deal ? v.round + 1 : v.round;
+  const dice = cfg ? cfg.dice : v.me.dice.length;
+  const actions = cfg ? cfg.actions : v.actionsPerTurn;
+  return `Round ${round}, ${dice} dice each, ${actions} ${actions === 1 ? 'action' : 'actions'} per turn`;
+}
+
 function keepSelectedInView(ctx: Ctx): void {
   const picked = ctx.ui.selected?.cardId ?? null;
   if (picked === shownSelection) return;
@@ -301,6 +315,21 @@ function notesLine(seat: Seat, mineSeat: boolean): HTMLElement | null {
   return chips.length > 0 ? h('p', { class: 'notes', label: 'About the dice' }, ...chips) : null;
 }
 
+/**
+ * How many cards of each kind the other player still holds, hand and face down together. It is never which cards:
+ * put it next to the count in the guide to work out what they could be.
+ */
+function shapeLine(o: MatchView['opponent']): HTMLElement | null {
+  const kinds = CATEGORIES.filter((c) => o.unplayed[c] > 0);
+  if (kinds.length === 0) return null;
+  return h(
+    'p',
+    { class: 'shape', label: 'Cards they still hold, by kind' },
+    h('span', { class: 'shape-label' }, 'Still holds'),
+    ...kinds.map((c) => h('span', { class: `shape-chip ${c}`, title: `${o.unplayed[c]} ${CATEGORY_LABELS[c]} ${o.unplayed[c] === 1 ? 'card' : 'cards'}, in hand or face down` }, CATEGORY_LABELS[c], h('b', {}, o.unplayed[c]))),
+  );
+}
+
 function opponent(ctx: Ctx): HTMLElement {
   const o = ctx.v.opponent;
   const backs = Array.from({ length: o.handSize }, () => h('span', { class: 'back' }));
@@ -322,6 +351,7 @@ function opponent(ctx: Ctx): HTMLElement {
         )
       : null,
     ctx.three ? notesLine(o, false) : null,
+    shapeLine(o),
     h('div', { class: `dice${flat}` }, ...o.dice.map((d, i) => slot(d, i, o, false))),
     h(
       'div',
@@ -374,7 +404,7 @@ function mine(ctx: Ctx): HTMLElement {
     seatHead(ctx.myName, m.losses, m.jammed, ctx.game.online?.me.avatar),
     ctx.three ? notesLine(m, true) : null,
     h('div', { class: ctx.three ? 'dice sr' : 'dice' }, ...m.dice.map((d, i) => slot(d, i, m, true))),
-    totalLine(ctx),
+    m.dice.length > 0 ? totalLine(ctx) : null,
     rerollBox(ctx),
     m.faceDown.length > 0
       ? h(
@@ -405,7 +435,7 @@ function mine(ctx: Ctx): HTMLElement {
       h('h3', {}, 'Your hand'),
       m.hand.length > 0
         ? h('div', { class: 'cards' }, ...m.hand.map((c) => cardEl(c, ui.selected?.cardId === c.id, () => choose(c.id, false))))
-        : h('p', { class: 'muted' }, 'No cards left.'),
+        : h('p', { class: 'muted' }, v.deal ? 'Choose your cards in the panel above.' : 'No cards left.'),
     ),
     cardPanel(ctx),
   );
@@ -801,12 +831,14 @@ function status(ctx: Ctx): HTMLElement {
     case 'betweenRounds': {
       const el = game.lastShot ? shotElapsed(ctx.ui, game.lastShot, game.online?.room) : null;
       anim = el;
+      const verdict = game.notice || (v.round === 0 ? 'A new match. Choose your first cards.' : v.lastResult?.winner === null ? 'Tie. Nobody takes a shot.' : 'Round complete.');
       body.push(
         game.lastShot && !ctx.three ? shotReveal(game.lastShot, el) : null,
         afterShot(
           el,
-          h('p', {}, game.notice || (v.lastResult?.winner === null ? 'Tie. Nobody takes a shot.' : 'Round complete.')),
-          readyButton(ctx, `Start round ${v.round + 1}`, () => ctx.act({ type: 'nextRound' })),
+          h('p', {}, verdict),
+          // With a deal to make, the cards for the next round are chosen below. Otherwise one button starts it.
+          v.deal ? null : readyButton(ctx, `Start round ${v.round + 1}`, () => ctx.act({ type: 'nextRound' })),
         ),
       );
       break;
@@ -962,6 +994,13 @@ function shotReveal(shot: Shot, elapsed: number | null): HTMLElement {
   );
 }
 
+/** "Rethrow, Swap in hand; Lockdown face down." for the cards a player never used. */
+function unusedText(hand: Card[], faceDown: Card[]): string {
+  const list = (cards: Card[]) => cards.map((c) => c.name).join(', ');
+  const parts = [hand.length > 0 ? `${list(hand)} in hand` : '', faceDown.length > 0 ? `${list(faceDown)} face down` : ''].filter(Boolean);
+  return parts.length > 0 ? `${parts.join('; ')}.` : 'nothing.';
+}
+
 function resultPanel(ctx: Ctx): HTMLElement | null {
   const r = ctx.v.lastResult;
   if (!r || !['roulette', 'betweenRounds', 'matchOver'].includes(ctx.v.phase)) return null;
@@ -976,7 +1015,6 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
       h('td', {}, r.rewards[p] > 0 ? `-${r.rewards[p]}` : '0'),
       h('td', { class: 'final' }, r.finalDistances[p]),
     );
-  const names = (cards: Card[]) => (cards.length > 0 ? cards.map((c) => c.name).join(', ') : 'none');
   return h(
     'div',
     { class: 'status result' },
@@ -987,17 +1025,41 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
       h('tbody', {}, row(ctx.myName, ctx.you), row(ctx.oppName, ctx.you === 0 ? 1 : 0)),
     ),
     r.totals[0] !== r.scoredTotals[0] ? h('p', { class: 'muted' }, 'Fate Swap: the two totals traded places before scoring.') : null,
-    h('p', { class: 'muted' }, `Still face down: you had ${names(r.revealedFaceDown[0])}; opponent had ${names(r.revealedFaceDown[1])}.`),
+    h(
+      'div',
+      { class: 'shown' },
+      ...[ctx.you, ctx.you === 0 ? 1 : 0].map((p) =>
+        h('p', {}, h('b', {}, `${p === ctx.you ? ctx.myName : ctx.oppName} still held: `), unusedText(r.revealedHand[p], r.revealedFaceDown[p])),
+      ),
+    ),
+    h('p', { class: 'muted' }, 'Everything shown goes to the open pile, so the count in the guide is up to date.'),
   );
 }
 
 function centre(ctx: Ctx): HTMLElement {
+  const { v, game } = ctx;
+  const dealing = v.phase === 'betweenRounds' && v.deal !== null;
+  const deal = dealing
+    ? dealPanel({ v, ui: ctx.ui, you: ctx.you, oppName: ctx.oppName, online: game.online !== null, refresh: ctx.refresh, act: ctx.act })
+    : null;
+  // The cards are chosen once the shot has been taken, so the panel waits for the same animation the verdict does.
+  const wait = deal && game.lastShot ? shotElapsed(ctx.ui, game.lastShot, game.online?.room) : null;
+  const dealBox = deal
+    ? h('div', { class: wait !== null ? 'after-slot deal-slot anim' : 'after-slot deal-slot' }, h('div', { class: wait !== null ? 'after-shot anim' : 'after-shot' }, deal))
+    : null;
+  if (dealBox && wait !== null) dealBox.style.setProperty('--el', `${wait}ms`);
   return h(
     'section',
     { class: ctx.three ? 'centre three' : 'centre' },
-    h('div', { class: ctx.three ? 'plate slim' : 'plate' }, h('span', {}, 'Closest wins'), h('strong', {}, ctx.v.target)),
+    h(
+      'div',
+      { class: ctx.three ? 'plate slim' : 'plate' },
+      h('span', {}, dealing ? 'Target' : 'Closest wins'),
+      h('strong', {}, dealing ? '?' : v.target),
+    ),
     status(ctx),
     resultPanel(ctx),
+    dealBox,
   );
 }
 

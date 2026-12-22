@@ -254,7 +254,7 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .optdie { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; }
 .panel .btns { justify-content: flex-start; margin-top: .6rem; }
 
-/* Card guide: docked on the right so it can be read beside the board. Built from the engine's card list. */
+/* Guide: docked on the right so it can be read beside the board. Built from the engine's card list. */
 .guide { position: fixed; top: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; width: min(var(--guide-w), 100vw); color: var(--text); background: var(--plum); border-left: 4px solid var(--ink); box-shadow: -8px 0 0 rgba(0, 0, 0, .3), inset 4px 0 0 var(--edge); font-size: 1.06rem; line-height: 1.5; }
 .guide[hidden] { display: none; }
 .guide-head { padding: 1rem 1.4rem .8rem; border-bottom: 3px solid var(--ink); background: var(--panel); }
@@ -269,6 +269,67 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .g-item dt { font: 700 1.18rem var(--pixel); }
 .g-item dd { margin: .15rem 0 0; color: #ddd0ee; }
 .tag { margin-left: .5rem; padding: .05rem .5rem; border: 2px solid var(--edge); border-radius: 5px; font: 400 .8rem var(--pixel); color: var(--muted); white-space: nowrap; vertical-align: .1em; }
+/* The count: one square per copy of a card. Fill and outline tell the kinds apart, not colour alone. */
+.g-stack { margin: .25rem 0 0; color: var(--muted); font-size: .98rem; }
+.g-item dt { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .5rem; }
+.g-left { margin-left: auto; font: 400 .98rem var(--pixel); color: var(--muted); }
+.pips { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: .3rem; padding: .2rem 0 .1rem; }
+.pip { display: inline-block; flex: none; width: .9rem; height: .9rem; border: 2px solid var(--muted); border-radius: 3px; }
+.pip.unseen { background: rgba(192, 176, 212, .38); }
+.pip.open { background: transparent; border-color: var(--text); }
+.pip.mine { background: var(--amber); border-color: var(--amber); box-shadow: inset 0 0 0 2px var(--ink); }
+.pip.gone { border-style: dashed; border-color: var(--cranberry); background: linear-gradient(135deg, transparent 40%, var(--cranberry) 40% 60%, transparent 60%); }
+.guide-key { margin: .9rem 0 0; padding: .7rem .9rem .8rem; background: var(--panel); border: 3px solid var(--ink); border-radius: 10px; box-shadow: inset 0 0 0 2px var(--edge); }
+.guide-key b { display: block; font: 700 1.12rem var(--pixel); }
+.guide-key p { margin: .25rem 0 0; }
+.guide-key ul { list-style: none; margin: .5rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem 1rem; }
+.guide-key li { display: flex; align-items: center; gap: .4rem; }
+
+/* Choosing your cards: six stacks, how many to take from each. */
+.status.deal { max-width: 56rem; text-align: left; }
+.centre.three .deal-slot { grid-column: 1 / -1; }
+.deal .big { margin: 0 0 .1rem; }
+.deal-rules { margin: 0 0 .3rem; }
+.stacks { list-style: none; margin: .7rem 0 .5rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .7rem; }
+.stack { padding: .55rem .75rem .75rem; background: var(--plum); border: 3px solid var(--ink); border-top: 6px solid var(--cat); border-radius: 10px; box-shadow: 0 3px 0 var(--ink); }
+.stack.used { background: #432a63; box-shadow: 0 3px 0 var(--ink), inset 0 0 0 2px var(--cat); }
+.s-head { display: flex; align-items: center; gap: .5rem; }
+.s-head .art { width: 1.5rem; flex: none; }
+.s-head b { font: 700 1.2rem var(--pixel); color: var(--cat); }
+.s-size { margin-left: auto; font: 400 1.02rem var(--pixel); color: var(--muted); white-space: nowrap; }
+.s-comp { margin: .3rem 0 .55rem !important; min-height: 2.6em; color: #ddd0ee; font-size: .92rem; line-height: 1.35; }
+.s-step { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
+.s-step output { min-width: 1.8rem; text-align: center; font: 700 1.9rem/1 var(--pixel); color: var(--cream); }
+.s-step small { margin-left: auto; color: var(--muted); }
+button.step { width: 2.7rem; height: 2.7rem; padding: 0; font-size: 1.7rem; line-height: 1; }
+.deal-total { margin: .2rem 0 .6rem; }
+.deal-total strong { font: 700 1.35rem var(--pixel); color: var(--amber); }
+.deal .btns { justify-content: flex-start; }
+.deal .hint { margin: .7rem 0 0; font-size: .9rem; }
+@media (max-width: 40rem), (max-height: 32rem) {
+  .deal .big { font-size: 1.35rem; }
+  .stacks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .stack { padding: .45rem .5rem .6rem; }
+  .s-head b { font-size: 1.05rem; }
+  .s-head { gap: .3rem; }
+  .s-head .art { display: none; }
+  .s-comp { font-size: .82rem; min-height: 0; }
+  .s-step { gap: .3rem; }
+  .s-step output { min-width: 1.4rem; }
+  .s-step small { flex-basis: 100%; margin: 0; }
+  button.step { width: 2.75rem; height: 2.75rem; }
+}
+
+/* The other player's unplayed cards, by kind: how many of each they still hold. */
+.shape { display: flex; flex-wrap: wrap; gap: .3rem .45rem; margin: .4rem 0 .1rem; }
+.shape-chip { padding: .05rem .55rem .1rem; border: 2px solid var(--cat); border-radius: 6px; color: var(--text); font: 400 1rem var(--pixel); background: rgba(22, 13, 31, .5); }
+.shape-chip b { color: var(--cat); font-weight: 700; margin-left: .3rem; }
+.shape-label { color: var(--muted); font-size: .92rem; margin-right: .2rem; align-self: center; }
+
+/* The showdown: what each player was still holding when the round ended. */
+.shown { margin: .5rem 0 0; display: grid; gap: .2rem; }
+.shown p { margin: 0 !important; }
+.shown b { font: 700 1rem var(--pixel); color: var(--text); }
 /* With room to spare the board makes space for the guide. On narrow screens the guide floats over it. */
 @media (min-width: 70rem) { body.guide-open { padding-right: var(--guide-w); } }
 
@@ -415,7 +476,7 @@ button, .card, .field, summary { touch-action: manipulation; }
   .seats > .seat.theirs { order: 1; }
   .stage { order: 2; }
   .plate { order: 3; align-self: center; }
-  .centre .status { order: 4; max-width: none; }
+  .centre .status, .deal-slot { order: 4; max-width: none; }
   .seats > .seat.mine { order: 5; }
   .felt.three .plate { display: none; }
   .felt.three .tgt { display: inline-block; }

@@ -1,5 +1,5 @@
 import { CATEGORIES } from '../engine/cards';
-import type { Action, CardParams, MatchView, PlayerId } from '../engine/types';
+import type { Action, CardParams, MatchView, Picks, PlayerId } from '../engine/types';
 import type { FeedEntry, Shot } from '../ui/text';
 
 /**
@@ -18,6 +18,9 @@ export const ROOM_CODE_LENGTH = 4;
  * runs again even if they are still gone, so nobody can stall a game for ever.
  */
 export const GRACE_MS = 120_000;
+
+/** Between rounds, a player who has not chosen their cards after this long has a random hand dealt for them. */
+export const DEAL_STALL_MS = 45_000;
 
 export interface Profile {
   name: string;
@@ -115,7 +118,8 @@ function cleanParams(raw: unknown): CardParams | null {
 /**
  * Rebuilds a player's action from scratch, keeping only the fields the engine knows, and stamps it
  * with the seat the server knows them by. A client cannot act for the other player, and cannot send
- * `timeout` or `nextRound`: the server owns the clock and the pace of the match.
+ * `timeout` or `nextRound`: the server owns the clock and the pace of the match. The server also deals for a player who
+ * does not choose their hand in time.
  */
 export function cleanAction(raw: unknown, seat: PlayerId): Action | null {
   if (typeof raw !== 'object' || raw === null) return null;
@@ -158,6 +162,18 @@ export function cleanAction(raw: unknown, seat: PlayerId): Action | null {
     }
     case 'spinRoulette':
       return { type: 'spinRoulette' };
+    case 'chooseHand': {
+      // Rebuilt from the six known categories only, each a small whole number. The engine checks the limits.
+      if (typeof a.picks !== 'object' || a.picks === null || Array.isArray(a.picks)) return null;
+      const input = a.picks as Record<string, unknown>;
+      const picks = {} as Picks;
+      for (const c of CATEGORIES) {
+        const n = int(input[c], 0, 20);
+        if (n === null) return null;
+        picks[c] = n;
+      }
+      return { type: 'chooseHand', player: seat, picks };
+    }
     default:
       return null;
   }

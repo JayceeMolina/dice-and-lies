@@ -1,6 +1,6 @@
 import { Game } from './game';
 import type { GameApi } from './game';
-import { guideIsOpen, mountGuide, toggleGuide } from './guide';
+import { guideIsOpen, mountGuide, toggleGuide, updateGuide } from './guide';
 import { LOW_TIME_BUZZ, buzz, keepAwake } from './device';
 import { createRoom, forgetGame, inviteFromAddress, inviteLink, joinRoom, lastGame, loadSession, saveSession, serverInfo, stillOpen, type ServerInfo, type Session } from './api';
 import { renderLobby, renderWaiting, type LobbyState } from './lobby';
@@ -69,6 +69,8 @@ const draw = (): void => {
     render(target, mode.game, ui, draw);
   }
   keepFocus();
+  // The guide's count follows the game on screen. In the lobby, or while waiting for an opponent, there is none.
+  updateGuide(mode.kind === 'bot' || (mode.kind === 'online' && !mode.game.waiting) ? mode.game.view : null);
   tick();
   syncTitle();
   // While a game is open the screen stays on: a phone that falls asleep drops its connection.

@@ -1,17 +1,34 @@
-import { CARD_DEFS, CATEGORIES, drawCardName } from './cards';
+import { CARD_DEFS, CATEGORIES } from './cards';
 import { DIE_SIDES, lossesToChance, roundConfig } from './config';
 import { Rng } from './rng';
+import {
+  blankPicks,
+  bump,
+  checkPicks,
+  newStacks,
+  pickLimits,
+  refillIfLow,
+  remainingInStacks,
+  shapeOf,
+  shuffle,
+  suggestPicks,
+  type Tally,
+} from './stacks';
 import type {
   Action,
   Card,
-  CardName,
+  CardCategory,
+  CardCount,
   CardParams,
+  DealState,
+  DealView,
   DieRef,
   GameEvent,
   MatchState,
   MatchView,
   PlayerId,
   PlayerState,
+  Picks,
   Plan,
   Replay,
   ResolvedCard,
@@ -59,6 +76,11 @@ export interface MatchOptions {
    * cannot be replayed from its seed.
    */
   rng?: Rng;
+  /**
+   * Players choose how many cards to take from each stack before every round (the real game). Off by default: the
+   * match then deals each player a random hand by itself, and `nextRound` starts the next round.
+   */
+  chooseHands?: boolean;
 }
 
 const JAMMED = 'You are jammed: you cannot play or set down cards this turn. Cards already face down still work.';
@@ -71,9 +93,12 @@ export class Match {
    */
   readonly publicLog: GameEvent[] = [];
   private rng: Rng;
-  /** Once-per-match cards each player has already been dealt. */
-  /** How many of each limited card (Peek, Fate Swap, Jam) each player has been dealt this match. */
-  private readonly dealtCounts: [Map<CardName, number>, Map<CardName, number>] = [new Map(), new Map()];
+  private readonly chooseHands: boolean;
+  /**
+   * Randomness for suggested hands only. It is separate so that asking for a suggestion never changes the dice or the
+   * shuffles, and a replay (which holds the hands that were actually chosen) comes out the same.
+   */
+  private readonly aux: Rng;
   private readonly seed: number;
   private readonly replay: Action[] | null;
 
@@ -81,6 +106,8 @@ export class Match {
     this.seed = opts.seed ?? Date.now();
     this.rng = opts.rng ?? new Rng(this.seed);
     this.replay = opts.recordReplay ? [] : null;
+    this.chooseHands = opts.chooseHands ?? false;
+    this.aux = opts.rng ?? new Rng(this.seed ^ 0x5bd1e995);
     this.state = {
       round: 0,
       phase: 'playing',
@@ -100,8 +127,13 @@ export class Match {
       roulette: null,
       winner: null,
       nextCardId: 1,
+      stacks: newStacks(this.rng),
+      burned: [],
+      table: [],
+      deal: null,
     };
-    this.startRound(this.publicLog);
+    if (this.chooseHands) this.enterBetween(this.publicLog);
+    else this.startRoundWithRandomHands(this.publicLog);
   }
 
   // ---------------------------------------------------------------- dispatch
@@ -118,7 +150,7 @@ export class Match {
   /** Seed and accepted actions. Server-side only: it reveals all hidden information. */
   exportReplay(): Replay {
     if (!this.replay) throw new Error('Replay recording is off. Create the Match with { recordReplay: true }.');
-    return { seed: this.seed, actions: structuredClone(this.replay) };
+    return { seed: this.seed, chooseHands: this.chooseHands, actions: structuredClone(this.replay) };
   }
 
   private apply(action: Action): Result {
@@ -150,10 +182,13 @@ export class Match {
         if (s.phase !== 'roulette' || !s.roulette) return fail('There is no roulette to spin.');
         return this.doSpin();
       }
+      case 'chooseHand':
+        return this.doChooseHand(action.player, action.picks);
       case 'nextRound': {
         if (s.phase !== 'betweenRounds') return fail('The round is not over yet.');
+        if (this.chooseHands) return fail('Choose your hand to start the next round.');
         const events: GameEvent[] = [];
-        this.startRound(events);
+        this.startRoundWithRandomHands(events);
         return { ok: true, events };
       }
     }
@@ -161,7 +196,79 @@ export class Match {
 
   // ------------------------------------------------------------------- round
 
-  private startRound(events: GameEvent[]): void {
+  /**
+   * Low stacks are shuffled together with their discards, and the number of cards each player will be dealt is worked
+   * out (the loser of the last round gets one more).
+   */
+  private prepareDeal(events: GameEvent[]): DealState {
+    const s = this.state;
+    const reshuffled: CardCategory[] = [];
+    for (const c of CATEGORIES) {
+      if (refillIfLow(s.stacks[c], this.rng)) {
+        reshuffled.push(c);
+        events.push({ type: 'stackReshuffled', category: c });
+      }
+    }
+    const size = roundConfig(s.round + 1).cards;
+    return {
+      picks: [null, null],
+      handSizes: [size + (s.players[0].comeback ? 1 : 0), size + (s.players[1].comeback ? 1 : 0)],
+      reshuffled,
+    };
+  }
+
+  /** Between rounds. When players choose their hands the match waits here for both of them. */
+  private enterBetween(events: GameEvent[]): void {
+    const s = this.state;
+    s.phase = 'betweenRounds';
+    s.deal = this.chooseHands ? this.prepareDeal(events) : null;
+  }
+
+  /** Deals each player a fair random hand and starts the round. This is how a match runs when nobody chooses. */
+  private startRoundWithRandomHands(events: GameEvent[]): void {
+    const deal = this.prepareDeal(events);
+    const sizes = this.stackSizes();
+    const picks: [Picks, Picks] = [
+      suggestPicks(sizes, pickLimits(sizes, deal.handSizes[0]), deal.handSizes[0], this.rng),
+      suggestPicks(sizes, pickLimits(sizes, deal.handSizes[1]), deal.handSizes[1], this.rng),
+    ];
+    this.startRound(events, picks);
+  }
+
+  private stackSizes(): Record<CardCategory, number> {
+    const sizes = {} as Record<CardCategory, number>;
+    for (const c of CATEGORIES) sizes[c] = this.state.stacks[c].cards.length;
+    return sizes;
+  }
+
+  /** A fair random hand for a player who has not chosen (used when their time runs out). Null when there is nothing to choose. */
+  suggestHand(player: PlayerId): Picks | null {
+    const deal = this.state.deal;
+    if (!deal || this.state.phase !== 'betweenRounds') return null;
+    const sizes = this.stackSizes();
+    return suggestPicks(sizes, pickLimits(sizes, deal.handSizes[player]), deal.handSizes[player], this.aux);
+  }
+
+  private doChooseHand(player: PlayerId, picks: Picks): Result {
+    const s = this.state;
+    const deal = s.deal;
+    if (s.phase !== 'betweenRounds' || !deal) return fail('You cannot choose a hand right now.');
+    if (deal.picks[player]) return fail('You have already chosen your hand.');
+    const sizes = this.stackSizes();
+    const bad = checkPicks(picks, pickLimits(sizes, deal.handSizes[player]), deal.handSizes[player]);
+    if (bad) return fail(bad);
+    const clean = blankPicks();
+    for (const c of CATEGORIES) clean[c] = picks[c];
+    deal.picks[player] = clean;
+    const events: GameEvent[] = [];
+    if (deal.picks[0] && deal.picks[1]) {
+      s.deal = null;
+      this.startRound(events, [deal.picks[0], deal.picks[1]]);
+    }
+    return { ok: true, events };
+  }
+
+  private startRound(events: GameEvent[], picks: [Picks, Picks]): void {
     const s = this.state;
     s.round += 1;
     const cfg = roundConfig(s.round);
@@ -176,15 +283,14 @@ export class Match {
     s.pending = null;
     s.roulette = null;
     s.lastResult = null;
+    s.table = [];
     s.phase = 'playing';
 
     for (const p of [0, 1] as PlayerId[]) {
       const pl = s.players[p];
       pl.dice = Array.from({ length: cfg.dice }, () => this.rng.int(1, DIE_SIDES));
       pl.visibleDie = this.rng.int(0, cfg.dice - 1);
-      // A limited card (Peek, Fate Swap, Jam) is never lost unused: it comes back into your hand next round.
-      const keep = [...pl.hand, ...pl.faceDown.map((f) => f.card)].filter((c) => CARD_DEFS[c.name].matchLimit !== null);
-      pl.hand = keep;
+      pl.hand = [];
       pl.faceDown = [];
       pl.lockedAll = Array(cfg.dice).fill(false);
       pl.lockedByDesperation = Array(cfg.dice).fill(false);
@@ -196,27 +302,49 @@ export class Match {
       pl.jammed = false;
       pl.stalled = false;
       pl.rerolled = false;
-      // Comeback: last round's loser draws 1 extra card, one time only.
-      this.draw(p, cfg.cards + (pl.comeback ? 1 : 0));
+      // Comeback: last round's loser took one extra card (already counted in the hand size).
       pl.comeback = false;
+      for (const c of CATEGORIES) {
+        for (let i = 0; i < picks[p][c]; i++) this.dealFrom(p, c);
+      }
     }
 
     events.push({ type: 'roundStarted', round: s.round, target: s.target, first: s.firstPlayer });
+    events.push({ type: 'handsDealt', shapes: [{ ...picks[0] }, { ...picks[1] }] });
     this.beginTurn(s.firstPlayer, events);
   }
 
-  private draw(player: PlayerId, count: number): void {
-    for (let i = 0; i < count; i++) {
-      const dealt = this.dealtCounts[player];
-      const used = new Set<CardName>();
-      for (const [card, count] of dealt) {
-        const limit = CARD_DEFS[card].matchLimit;
-        if (limit !== null && count >= limit) used.add(card);
-      }
-      const name = drawCardName(this.rng, used);
-      if (CARD_DEFS[name].matchLimit !== null) dealt.set(name, (dealt.get(name) ?? 0) + 1);
-      this.state.players[player].hand.push({ id: this.state.nextCardId++, name });
+  /** Moves the top card of a stack into a player's hand. Returns false when the stack has nothing to give. */
+  private dealFrom(player: PlayerId, category: CardCategory, events?: GameEvent[]): boolean {
+    const stack = this.state.stacks[category];
+    if (stack.cards.length === 0 && stack.discard.length > 0) {
+      stack.cards = shuffle([...stack.discard], this.rng);
+      stack.discard = [];
+      events?.push({ type: 'stackReshuffled', category });
     }
+    const name = stack.cards.pop();
+    if (name === undefined) return false;
+    this.state.players[player].hand.push({ id: this.state.nextCardId++, name });
+    return true;
+  }
+
+  /** The round is over: every card goes to the public discard, except vanishing cards that were played. */
+  private sweepCards(): void {
+    const s = this.state;
+    const put = (card: Card, played: boolean) => {
+      const def = CARD_DEFS[card.name];
+      if (played && def.vanishes) s.burned.push(card.name);
+      else s.stacks[def.category].discard.push(card.name);
+    };
+    if (s.pending) s.table.push(s.pending.resolved.card);
+    for (const pl of s.players) {
+      for (const c of pl.hand) put(c, false);
+      for (const f of pl.faceDown) put(f.card, false);
+      pl.hand = [];
+      pl.faceDown = [];
+    }
+    for (const c of s.table) put(c, true);
+    s.table = [];
   }
 
   private beginTurn(player: PlayerId, events: GameEvent[]): void {
@@ -379,6 +507,7 @@ export class Match {
 
     this.resolve(resolved, events);
     events.push({ type: 'cardResolved', player: actor, card, answeredBy: null });
+    s.table.push(card);
     this.finishAction(actor, events);
     return { ok: true, events };
   }
@@ -397,6 +526,7 @@ export class Match {
       s.pending = null;
       this.resolve(resolved, events);
       events.push({ type: 'cardResolved', player: actor, card: resolved.card, answeredBy: null });
+      s.table.push(resolved.card);
       this.finishAction(actor, events, passTurn);
       return { ok: true, events };
     }
@@ -419,11 +549,13 @@ export class Match {
     dp.faceDown.splice(fdIdx, 1);
     s.pending = null;
     events.push({ type: 'defenseUsed', player: defender, card: fd.card, linkedDie: fd.linkedDie });
+    s.table.push(fd.card);
     this.onReveal(defender, fd.card, events);
 
     if (fd.card.name === 'Nullify') {
       events.push({ type: 'cardCancelled', card: resolved.card });
       events.push({ type: 'cardResolved', player: actor, card: resolved.card, answeredBy: fd.card });
+      s.table.push(resolved.card);
       this.finishAction(actor, events, passTurn);
       return { ok: true, events };
     }
@@ -453,6 +585,7 @@ export class Match {
 
     this.resolve(resolved, events);
     events.push({ type: 'cardResolved', player: actor, card: resolved.card, answeredBy: fd.card });
+    s.table.push(resolved.card);
     this.finishAction(actor, events, passTurn);
     return { ok: true, events };
   }
@@ -470,7 +603,7 @@ export class Match {
       s.phase = 'matchOver';
       events.push({ type: 'matchOver', winner: s.winner });
     } else {
-      s.phase = 'betweenRounds';
+      this.enterBetween(events);
     }
     return { ok: true, events };
   }
@@ -699,9 +832,9 @@ export class Match {
       if (pr.owner === player) {
         keep.push(pr);
       } else if (pr.category === category) {
-        this.draw(pr.owner, 1);
         events.push({ type: 'predictionHit', player: pr.owner });
-        events.push({ type: 'cardsDrawn', player: pr.owner, count: 1 });
+        // The reward comes from the stack of the category they named.
+        if (this.dealFrom(pr.owner, pr.category, events)) events.push({ type: 'cardsDrawn', player: pr.owner, count: 1 });
       } else {
         events.push({ type: 'predictionMissed', player: pr.owner });
       }
@@ -749,14 +882,17 @@ export class Match {
       winner,
       loser,
       revealedFaceDown: [p0.faceDown.map((f) => f.card), p1.faceDown.map((f) => f.card)],
+      revealedHand: [[...p0.hand], [...p1.hand]],
     };
     s.lastResult = result;
-    s.pending = null;
     events.push({ type: 'roundEnded', result });
+    // Everything was just shown, so it can all go to the public discard.
+    this.sweepCards();
+    s.pending = null;
 
     if (loser === null) {
       // A tie has no loser: no roulette, straight to the next round.
-      s.phase = 'betweenRounds';
+      this.enterBetween(events);
       return;
     }
     s.players[loser].comeback = true;
@@ -767,6 +903,26 @@ export class Match {
 
   // --------------------------------------------------------------------- view
 
+  /**
+   * The count, from one player's side: what is lying in the open, what is gone for good, and what they hold.
+   * Everything else (stacks and the opponent's unplayed cards) is where the rest of the copies are.
+   */
+  private countFor(player: PlayerId): CardCount {
+    const s = this.state;
+    const open: Tally = {};
+    const gone: Tally = {};
+    const mine: Tally = {};
+    for (const c of CATEGORIES) for (const n of s.stacks[c].discard) bump(open, n);
+    for (const card of s.table) bump(open, card.name);
+    for (const n of s.burned) bump(gone, n);
+    const me = s.players[player];
+    for (const c of me.hand) bump(mine, c.name);
+    for (const f of me.faceDown) bump(mine, f.card.name);
+    // A card of yours that is waiting to be answered is still yours; to the other player it is not yet named.
+    if (s.pending && s.pending.resolved.actor === player) bump(mine, s.pending.resolved.card.name);
+    return { open, gone, mine };
+  }
+
   /** What one player is allowed to see. */
   viewFor(player: PlayerId): MatchView {
     const s = this.state;
@@ -774,6 +930,23 @@ export class Match {
     const opp = s.players[other(player)];
     const pending = s.pending;
     const cfg = roundConfig(s.round);
+    const count = this.countFor(player);
+    const sizes = this.stackSizes();
+    // Their unplayed cards. An attack waiting for an answer is still theirs and still unnamed, so its category stays hidden.
+    const oppCards: Card[] = [...opp.hand, ...opp.faceDown.map((f) => f.card)];
+    if (pending && pending.resolved.actor === other(player)) oppCards.push(pending.resolved.card);
+    const deal: DealView | null =
+      s.deal && s.phase === 'betweenRounds'
+        ? {
+            handSize: s.deal.handSizes[player],
+            opponentHandSize: s.deal.handSizes[other(player)],
+            limits: pickLimits(sizes, s.deal.handSizes[player]),
+            chosen: s.deal.picks[player] !== null,
+            opponentChosen: s.deal.picks[other(player)] !== null,
+            reshuffled: [...s.deal.reshuffled],
+            stacks: remainingInStacks(count),
+          }
+        : null;
 
     return {
       you: player,
@@ -801,10 +974,14 @@ export class Match {
         visibleDie: opp.visibleDie,
         handSize: opp.hand.length,
         faceDownCount: opp.faceDown.length,
+        unplayed: shapeOf(oppCards),
         losses: opp.losses,
         lockedAll: [...opp.lockedAll],
         jammed: opp.jammed,
       },
+      stackSizes: sizes,
+      count,
+      deal,
       waitingOnResponse: pending !== null,
       respond:
         pending && other(pending.resolved.actor) === player
