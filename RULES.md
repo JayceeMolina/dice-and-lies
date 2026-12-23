@@ -21,12 +21,12 @@ Two players. Each round both roll dice and try to land closest to a random targe
 
 ## Your pile, and counting cards
 
-Every player has **their own pile of cards**, and both piles hold exactly the same cards. Each card has a fixed number of **copies**, and the stronger the card, the fewer copies there are: one of the cards that can swing a round, three of the everyday ones. There are 43 cards in a pile (the Guide lists every card with its copies, and the table below does too).
+Every player has **their own pile of cards**, and both piles hold exactly the same cards. Each card has a fixed number of **copies**, and the stronger the card, the fewer copies there are: only Peek and Fate Swap have a single copy, the everyday cards have up to four. There are 62 cards in a pile (the Guide lists every card with its copies, and the table below does too).
 
 - **You are dealt at random from your own pile.** Your opponent is dealt from theirs. One player getting lucky never takes a card away from the other: both players can hold a Peek in the same round, and nobody can ever hold more copies of a card than it has.
 - **A card you play is used up for a while.** It is out of your pile for the rest of that round and the next two, and it is shuffled back in when the third round after it begins. A card played in round 2 is back in your pile for round 5.
 - **A card you were dealt but never played is not used up.** At the end of the round, every unplayed card (in your hand or face down) goes back into your pile, and the pile is shuffled.
-- **Counting.** There is nothing on screen that does the sums for you: the table names each card as it is played, and the Guide says how many copies each card has. So if your opponent has played the only copy of Nullify, you know they cannot be holding another until it comes back, and you can plan around that. When used cards come back, a line on the table says so.
+- **Counting.** There is nothing on screen that does the sums for you: the table names each card as it is played, and the Guide says how many copies each card has. So if your opponent has played their only Peek, you know they cannot be holding another until it comes back, and you can plan around that. When used cards come back, a line on the table says so.
 - If a pile ever runs completely dry in the middle of a round (Double Agent draws one card for you), everything you have used comes back at once.
 
 ## Turns
@@ -73,27 +73,27 @@ A defender sees only their own dice as targets of an attack, never which of the 
 
 | Category | Card | Copies | Effect |
 | --- | --- | --- | --- |
-| Manipulation | Loaded Dice | 1 | Set one of your dice to any number. |
-| Manipulation | Rethrow | 3 | Reroll one of your dice. |
-| Manipulation | Swap | 2 | Exchange one of your dice with one of your opponent's. |
-| Defense | Dice Shield | 3 | See Responses. Linked to one of your dice. |
-| Defense | Lockdown | 2 | See Responses. Linked to one of your dice. |
-| Defense | Redirect | 3 | See Responses. Linked to one of your dice. |
-| Defense | Nullify | 1 | See Responses. |
-| Prediction | Read | 3 | Guess a hidden opposing die. If correct, reduce your distance by 2. |
+| Manipulation | Loaded Dice | 2 | Set one of your dice to any number. |
+| Manipulation | Rethrow | 4 | Reroll one of your dice. |
+| Manipulation | Swap | 3 | Exchange one of your dice with one of your opponent's. |
+| Defense | Dice Shield | 4 | See Responses. Linked to one of your dice. |
+| Defense | Lockdown | 3 | See Responses. Linked to one of your dice. |
+| Defense | Redirect | 4 | See Responses. Linked to one of your dice. |
+| Defense | Nullify | 2 | See Responses. |
+| Prediction | Read | 4 | Guess a hidden opposing die. If correct, reduce your distance by 2. |
 | Prediction | Peek | 1 | Pick one of your opponent's hidden dice and see it for the rest of the round, even if it changes. |
-| Prediction | Double Agent | 2 | Name the category of your opponent's next revealed card. If correct, draw 1 card. |
-| Prediction | Fortune | 3 | Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1. |
-| Sabotage | Curse | 3 | Choose an opposing die. It is rerolled. |
-| Sabotage | Distortion | 2 | Reroll a hidden opposing die. Its owner cannot see the result until the reveal. |
-| Sabotage | Corruption | 2 | Reroll 2 random opposing dice. |
-| Sabotage | Jam | 2 | Your opponent cannot play or set down any cards on their next turn. Cards they already have face down still work. |
-| Tempo | Overtime | 1 | Gain 1 extra action this turn. Playing Overtime itself costs no action, so 1 action left becomes 2. |
-| Tempo | Stall | 3 | Your opponent has 1 fewer action on their next turn (minimum 1). Only playable when turns have 2+ actions. |
-| High risk | All In | 2 | This round's loser counts 2 losses instead of 1. Does not stack. |
+| Prediction | Double Agent | 3 | Name the category of your opponent's next revealed card. If correct, draw 1 card. |
+| Prediction | Fortune | 4 | Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1. |
+| Sabotage | Curse | 4 | Choose an opposing die. It is rerolled. |
+| Sabotage | Distortion | 3 | Reroll a hidden opposing die. Its owner cannot see the result until the reveal. |
+| Sabotage | Corruption | 3 | Reroll 2 random opposing dice. |
+| Sabotage | Jam | 3 | Your opponent cannot play or set down any cards on their next turn. Cards they already have face down still work. |
+| Tempo | Overtime | 2 | Gain 1 extra action this turn. Playing Overtime itself costs no action, so 1 action left becomes 2. |
+| Tempo | Stall | 4 | Your opponent has 1 fewer action on their next turn (minimum 1). Only playable when turns have 2+ actions. |
+| High risk | All In | 3 | This round's loser counts 2 losses instead of 1. Does not stack. |
 | High risk | Fate Swap | 1 | When the round is scored, you and your opponent trade totals: you are judged on theirs, and they on yours. Two Fate Swaps cancel out. |
-| High risk | Desperation | 2 | Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round. If you play a second Desperation, it rerolls all of your dice, including the one your opponent sees, and locks them again. |
-| High risk | Chaos | 1 | Reroll 1 random die from each player. |
+| High risk | Desperation | 3 | Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round. If you play a second Desperation, it rerolls all of your dice, including the one your opponent sees, and locks them again. |
+| High risk | Chaos | 2 | Reroll 1 random die from each player. |
 
 **Peek** is not offensive, so it cannot be answered. Its name appears on the table like any card, so your opponent learns that you looked, but never which die. Once you have peeked at a die you keep seeing its value for the rest of the round, even if it changes.
 

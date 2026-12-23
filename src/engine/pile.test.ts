@@ -44,6 +44,12 @@ describe('piles', () => {
     expect(CARD_DEFS.Nullify.copies).toBeLessThan(CARD_DEFS['Dice Shield'].copies);
   });
 
+  it('give a single copy to Peek and Fate Swap only', () => {
+    const single = CARD_NAMES.filter((n) => CARD_DEFS[n].copies === 1);
+    expect(single.sort()).toEqual(['Fate Swap', 'Peek']);
+    for (const name of CARD_NAMES) expect(CARD_DEFS[name].copies).toBeLessThanOrEqual(4);
+  });
+
   it('shuffle the same cards differently for each player, and the same way for the same seed', () => {
     const a = newPile(new Rng(1));
     expect([...a].sort()).toEqual([...fullPile()].sort());
@@ -100,7 +106,7 @@ describe('piles', () => {
     expect(me.hand.some((c) => c.id === rethrow.id)).toBe(false);
     expectWhole(m);
 
-    // Rounds 2 and 3: one Rethrow is out, so at most two are anywhere in the pile or hand.
+    // Rounds 2 and 3: one Rethrow is out, so one fewer than its copies is anywhere in the pile or hand.
     for (const round of [2, 3]) {
       m.state.phase = 'betweenRounds';
       const events = nextRound(m);
@@ -108,7 +114,7 @@ describe('piles', () => {
       expect(events.some((e) => e.type === 'pileRefreshed')).toBe(false);
       expect(m.state.piles[0].used).toEqual([{ name: 'Rethrow', round: 1 }]);
       const elsewhere = [...m.state.piles[0].draw, ...m.state.players[0].hand.map((c) => c.name)];
-      expect(count(elsewhere, 'Rethrow')).toBe(2);
+      expect(count(elsewhere, 'Rethrow')).toBe(CARD_DEFS.Rethrow.copies - 1);
       expectWhole(m);
     }
 
