@@ -2,6 +2,12 @@
 export const TURN_TIME_MS = 90_000;
 export const DIE_SIDES = 6;
 
+/**
+ * A card you play is out of your pile for the rest of that round and the next two, and comes back when the third
+ * round after it starts. Played in round 2, it is back in your pile for round 5.
+ */
+export const REFRESH_AFTER_ROUNDS = 3;
+
 export interface RoundConfig {
   dice: number;
   targetMin: number;

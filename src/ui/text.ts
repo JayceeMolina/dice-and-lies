@@ -29,11 +29,13 @@ export function shotNotice(shot: Shot, you: PlayerId): string {
 export interface FeedEntry {
   id: number;
   player: PlayerId;
-  kind: 'card' | 'faceDown' | 'pass' | 'reroll' | 'draw';
+  kind: 'card' | 'faceDown' | 'pass' | 'reroll' | 'draw' | 'refresh';
   /** The card that took effect (kind 'card'). */
   card?: CardName;
   /** The defense that answered it, if one was flipped. */
   answeredBy?: CardName | null;
+  /** The cards that came back into a pile (kind 'refresh'). */
+  cards?: CardName[];
 }
 
 export type FeedItem = Omit<FeedEntry, 'id'>;
@@ -57,6 +59,8 @@ export function feedItem(e: GameEvent): FeedItem | null {
       return { kind: 'reroll', player: e.player };
     case 'predictionHit':
       return { kind: 'draw', player: e.player };
+    case 'pileRefreshed':
+      return { kind: 'refresh', player: e.player, cards: e.cards };
     default:
       return null;
   }

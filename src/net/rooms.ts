@@ -7,7 +7,6 @@ import { FeedTracker } from './feed';
 import {
   ROOM_ALPHABET,
   ROOM_CODE_LENGTH,
-  DEAL_STALL_MS,
   GRACE_MS,
   cleanAction,
   cleanRoomCode,
@@ -35,7 +34,7 @@ export type Outcome<T = object> = ({ ok: true } & T) | { ok: false; error: strin
 
 /** Nobody has to wait forever on a player who walked away. */
 export const ROULETTE_STALL_MS = 30_000;
-export const NEXT_ROUND_STALL_MS = DEAL_STALL_MS;
+export const NEXT_ROUND_STALL_MS = 45_000;
 /** A room nobody is connected to goes away after this long. */
 export const EMPTY_ROOM_MS = 10 * 60_000;
 export const MAX_ROOM_AGE_MS = 3 * 60 * 60_000;
@@ -113,7 +112,7 @@ export class Rooms {
   constructor(options: RoomsOptions = {}) {
     this.maxRooms = options.maxRooms ?? DEFAULT_MAX_ROOMS;
     this.now = options.now ?? Date.now;
-    this.makeMatch = options.newMatch ?? (() => new Match({ rng: new SecureRng(), chooseHands: true }));
+    this.makeMatch = options.newMatch ?? (() => new Match({ rng: new SecureRng() }));
   }
 
   get count(): number {
@@ -234,8 +233,6 @@ export class Rooms {
     const { room, seat } = found;
     const phase = room.match?.state.phase;
     if (phase !== 'betweenRounds' && phase !== 'matchOver') return { ok: true };
-    // When hands are chosen, locking in a hand is what starts the next round. "Ready" is then only for a rematch.
-    if (phase === 'betweenRounds' && room.match?.state.deal) return { ok: true };
     room.ready[seat] = true;
     room.lastActive = this.now();
     if (room.ready[0] && room.ready[1]) this.advance(room);
@@ -303,8 +300,6 @@ export class Rooms {
     room.tracker.absorb([{ type: 'roundStarted', round: s.round, target: s.target, first: s.firstPlayer }], s.round);
     room.clock.sync();
     this.reviewClock(room);
-    // A match that begins at the deal needs its "choose in time" timer from the start.
-    this.armStall(room);
   }
 
   private afterChange(room: Room, result: Result | null): void {
@@ -374,22 +369,6 @@ export class Rooms {
     this.afterChange(room, result);
   }
 
-  /** A player who did not choose their hand in time is dealt a fair random one, so nobody can hold up the match. */
-  private dealForTheSlow(room: Room): void {
-    const match = room.match;
-    if (!match) return;
-    for (const seat of [0, 1] as const) {
-      const deal = match.state.deal;
-      if (!deal || deal.picks[seat]) continue;
-      const picks = match.suggestHand(seat);
-      if (!picks) continue;
-      const result = match.dispatch({ type: 'chooseHand', player: seat, picks });
-      // The second hand starts the round, and the feed has to hear about it like any other change.
-      if (result.ok) room.tracker.absorb(result.events, match.state.round);
-    }
-    this.afterChange(room, null);
-  }
-
   /** If a player stops responding on the shot or the next-round screen, the server moves things along. */
   private armStall(room: Room): void {
     const s = room.match?.state;
@@ -405,7 +384,6 @@ export class Rooms {
         const match = room.match;
         if (!match) return;
         if (match.state.phase === 'roulette') this.afterChange(room, match.dispatch({ type: 'spinRoulette' }));
-        else if (match.state.phase === 'betweenRounds' && match.state.deal) this.dealForTheSlow(room);
         else if (match.state.phase === 'betweenRounds') this.advance(room);
       },
       s.phase === 'roulette' ? ROULETTE_STALL_MS : NEXT_ROUND_STALL_MS,

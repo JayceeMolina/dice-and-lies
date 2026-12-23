@@ -39,7 +39,7 @@ export interface ScheduledCue {
 export interface FrameFeedEntry {
   id: number;
   player: PlayerId;
-  kind: 'card' | 'faceDown' | 'pass' | 'reroll' | 'draw';
+  kind: 'card' | 'faceDown' | 'pass' | 'reroll' | 'draw' | 'refresh';
   card?: CardName;
   answeredBy?: CardName | null;
 }
@@ -105,6 +105,8 @@ function feedCues(e: FrameFeedEntry, you: PlayerId, at: number): ScheduledCue[] 
       return [{ cue: 'diceRattle', delay: at, side }, { cue: 'diceLand', delay: at + 0.5, side }];
     case 'draw':
       return [{ cue: 'draw', delay: at, side }];
+    case 'refresh':
+      return [{ cue: 'cardPlace', delay: at, side }];
   }
 }
 

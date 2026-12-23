@@ -107,8 +107,8 @@ See `SECURITY.md` for the safety, cost and legal rules and `RULES.md` for the fu
 src/engine/
   types.ts      shared types: cards, state, actions, events, per-player views
   config.ts     per-round dice, targets, cards, actions and turn cap; roulette odds; the 90 s turn clock
-  cards.ts      the 21 cards, how many copies of each exist, and the six stacks they sit in
-  stacks.ts     the stacks and the deal: shuffling, pick limits, the count of every card
+  cards.ts      the 21 cards, with how many copies of each a player's pile holds
+  pile.ts       a player's pile: the shuffled cards, built from the copies
   rng.ts        seeded random numbers (tests, the bot) and SecureRng (online matches)
   match.ts      the Match class: all game rules, public log, optional replay
   timers.ts     MatchTimer: the one 90 second clock per turn
@@ -147,8 +147,7 @@ src/ui/
   view.ts       draws the table, cards, dice, the Drink Roulette tray and its animation
   sprites.ts    all pixel art, drawn as letter grids (glasses, card icons, player pictures)
   text.ts       the Drink Roulette result line, the odds wording and what "On the table" may show
-  guide.ts      the Guide panel docked on the right: the rules, every card, and a live count of its copies
-  deal.ts       the screen where you choose how many cards to take from each stack
+  guide.ts      the Guide panel docked on the right (how drawing works, plus every card with its copies), built from the engine's card list
   cardInputs.ts which choices each card needs (die, target, value, ...)
   device.ts     screen stays awake and vibration: small, guarded calls to what the browser offers
   dom.ts        tiny element builder
@@ -174,8 +173,6 @@ The engine has no graphics. A UI, a bot or a server drives it:
 import { Match, MatchTimer } from './src/engine';
 
 const match = new Match({ seed: 123 });
-// A real game (the screens and the server) lets both players choose their cards before every round:
-//   new Match({ seed, chooseHands: true }), then each player sends { type: 'chooseHand', player, picks }.
 
 match.dispatch({ type: 'pass', player: match.state.active });
 
@@ -190,17 +187,17 @@ timer.sync();
 - `dispatch(action)` returns `{ ok: true, events }` or `{ ok: false, error }`.
 - Events never contain hidden dice values, so both players can receive them. `match.publicLog` keeps all of them, including `turnChanged` with the actions available.
 - When someone plays an **offensive** card against a defender with any face-down card, `waitingOnResponse` is true for **both** players, so the pause tells you nothing. The defender's `respond` view holds only their own answer options: it never says which card was played or which dice it is aimed at. Cards that are not offensive resolve at once, with no pause.
-- The screen shows an "On the table" list built only from `cardResolved`, `cardSetFaceDown`, `passed`, `visibleRerolled` and `predictionHit`. `cardResolved` is sent after any response, so an attack is never named while its target is deciding, and it carries no dice, values or guesses. The Guide panel on the right gives the rules, lists every card and its effect, and keeps a live count of every card's copies, worked out from what has been shown. The feed sits in a rail on the left of the board.
+- The screen shows an "On the table" list built only from `cardResolved`, `cardSetFaceDown`, `passed`, `visibleRerolled` and `predictionHit`. `cardResolved` is sent after any response, so an attack is never named while its target is deciding, and it carries no dice, values or guesses. The Guide panel on the right lists every card, its copies and its effect. The feed sits in a rail on the left of the board.
 - Replays (seed plus accepted actions) are **off by default** because they reveal every hidden die and card. Use `new Match({ seed, recordReplay: true })` and `match.exportReplay()` on a server or in your own tools, never in what a player receives.
 
 ## Rules in brief
 
-- **Choosing cards:** the 38 cards sit in six stacks, one for each kind. Before every round both players secretly choose how many cards to take from each stack (at most a third of a stack, and at most half a hand from one stack), and the choices are used once both are locked in. Played and unused cards go to a public open pile, a low stack is shuffled with it, and Peek, Jam and Fate Swap vanish when played. So the count of every card can be worked out, and you can see how many cards of each kind your opponent still holds. `RULES.md` has the whole thing.
 - **Rounds:** rounds 1-2 use 3 dice, 4 cards and 1 action per turn; rounds 3-4 use 4 dice, 6 cards and 2 actions; round 5 onwards uses 5 dice, 8 cards and 3 actions.
 - **Dice:** you see all of yours and one of your opponent's.
+- **Cards:** every player has their own pile, and both piles hold the same cards. Each card has a fixed number of copies (1 for the strongest, up to 3), and you are dealt at random from your own pile, so you can never run out of luck because the other player drew first. A card you play is out of your pile for the rest of that round and the next two, then it is shuffled back in. Cards you were dealt but did not play go straight back. The Guide lists every card with its copies, and the table says when cards come back. There are no other hints about the other player's hand.
 - **Turns:** spend your actions to play a card, set a card face down, or play a card you set face down earlier. Pass any time. Once per round you also get a free reroll of any of your dice.
 - **Round end:** two real passes in a row, or both players reaching the turn cap (5 / 6 / 7 turns each).
 - **Clock:** 90 seconds per turn, refreshed every turn. On timeout the turn passes.
 - **Face-down cards:** as many as you like. A defense flips only to answer an offensive card. Any other card can be played from face down later for one action, or left as a bluff. Die-specific defenses are secretly linked to one of your dice.
 - **Scoring:** the lowest distance to the target wins. A tie means no loser and the next round starts.
-- **Drink Roulette:** a check of your tolerance. The loser takes a shot, and one glass on the tray is the one too many. Each loss lowers your tolerance by a glass, so the chance of passing out is 1/6, 1/5, 1/4, 1/3, 1/2, then certain. The loser takes 1 extra card next round.
+- **Drink Roulette:** a check of your tolerance. The loser takes a shot, and one glass on the tray is the one too many. Each loss lowers your tolerance by a glass, so the chance of passing out is 1/6, 1/5, 1/4, 1/3, 1/2, then certain. The loser is dealt 1 extra card next round.

@@ -56,8 +56,6 @@ export interface GameApi {
 const BOT_MOVE_MS = 1000;
 /** The bot waits the same time whenever it has to answer, so the pause itself tells you nothing. */
 const BOT_ANSWER_MS = 2500;
-/** The bot takes a moment to choose its hand, so the deal never looks instant. Its choice stays hidden until you lock in yours. */
-const BOT_DEAL_MS = 1400;
 
 /**
  * Runs one match: you against the bot. The only clock is the engine's MatchTimer (90 seconds per
@@ -110,12 +108,13 @@ export class Game implements GameApi {
   newMatch(): void {
     this.stop();
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    // Both players choose their cards before round 1 too, so the match starts in the deal.
-    this.match = new Match({ seed, chooseHands: true });
+    this.match = new Match({ seed });
     this.bot = new Bot(BOT, new Rng(seed ^ 0x9e3779b9));
     this.clock = new MatchTimer(this.match, (result) => this.onClockTimeout(result));
+    const s = this.match.state;
     this.error = '';
     this.tracker = new FeedTracker();
+    this.absorb([{ type: 'roundStarted', round: s.round, target: s.target, first: s.firstPlayer }]);
     this.schedule();
   }
 
@@ -147,9 +146,7 @@ export class Game implements GameApi {
     this.clock?.sync();
     const s = this.match.state;
 
-    if (s.phase === 'betweenRounds' && s.deal && s.deal.picks[BOT] === null) {
-      this.timer = setTimeout(() => this.botMove(), BOT_DEAL_MS);
-    } else if (s.phase === 'playing' && s.active === BOT) {
+    if (s.phase === 'playing' && s.active === BOT) {
       this.timer = setTimeout(() => this.botMove(), BOT_MOVE_MS);
     } else if (s.phase === 'response' && s.pending) {
       const defender: PlayerId = s.pending.resolved.actor === YOU ? BOT : YOU;
@@ -165,10 +162,7 @@ export class Game implements GameApi {
     if (!result.ok) {
       // Safety net: a bad bot move must never freeze the game.
       if (m.state.phase === 'response') result = m.dispatch({ type: 'respond', player: BOT });
-      else if (m.state.phase === 'betweenRounds') {
-        const picks = m.suggestHand(BOT);
-        if (picks) result = m.dispatch({ type: 'chooseHand', player: BOT, picks });
-      } else if (m.state.phase === 'playing' && m.state.active === BOT) {
+      else if (m.state.phase === 'playing' && m.state.active === BOT) {
         result = m.dispatch({ type: 'pass', player: BOT });
       }
     }

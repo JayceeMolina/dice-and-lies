@@ -952,8 +952,7 @@ describe('public log, replays and timeouts', () => {
   it('records turn changes with the actions available', () => {
     const m = new Match({ seed: 2 });
     expect(m.publicLog[0]).toMatchObject({ type: 'roundStarted' });
-    expect(m.publicLog[1]).toMatchObject({ type: 'handsDealt' });
-    expect(m.publicLog[2]).toMatchObject({ type: 'turnChanged', actionsLeft: 1 });
+    expect(m.publicLog[1]).toMatchObject({ type: 'turnChanged', actionsLeft: 1 });
     must(m.dispatch({ type: 'pass', player: m.state.active }));
     expect(m.publicLog.filter((e) => e.type === 'turnChanged')).toHaveLength(2);
   });
