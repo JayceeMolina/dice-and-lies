@@ -77,15 +77,23 @@ describe('piles', () => {
   });
 
   it('take every unplayed card back into the pile when the round ends', () => {
-    const m = new Match({ seed: 3 });
-    const dealt = m.state.players[0].hand.map((c) => c.name);
-    expect(dealt.length).toBe(4);
-    passRound(m);
-    nextRound(m);
-    // Nothing was played, so nothing is used, and every card is still somewhere in the player's pile or hand.
-    expect(m.state.piles[0].used).toEqual([]);
-    expect(m.state.piles[1].used).toEqual([]);
-    expectWhole(m);
+    let checked = 0;
+    // Some seeds end the match after one round (the loser's shot), so try a few and check the ones that go on.
+    for (let seed = 3; seed < 30 && checked < 3; seed++) {
+      const m = new Match({ seed });
+      const dealt = m.state.players[0].hand.map((c) => c.name);
+      expect(dealt.length).toBe(4);
+      passRound(m);
+      if (m.state.phase === 'roulette') m.dispatch({ type: 'spinRoulette' });
+      if (m.state.phase === 'matchOver') continue;
+      nextRound(m);
+      // Nothing was played, so nothing is used, and every card is still somewhere in the player's pile or hand.
+      expect(m.state.piles[0].used).toEqual([]);
+      expect(m.state.piles[1].used).toEqual([]);
+      expectWhole(m);
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
 
   it('keep a played card out of the pile for two more rounds, then shuffle it back in', () => {
