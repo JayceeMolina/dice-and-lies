@@ -40,11 +40,15 @@ export interface SideSnapshot {
   losses: number;
   /** Fewer dice means nothing is blocked. */
   jammed: boolean;
+  /** Once the round has been scored, the kind of each card that was still face down. The result panel lists them by name. */
+  faceDownShown: CardCategory[];
 }
 
 export interface TableSnapshot {
   round: number;
   target: number;
+  /** Who won the round that was just scored, once it has been (both players see this on the result panel). */
+  outcome: 'me' | 'opp' | 'tie' | null;
   me: SideSnapshot;
   opp: SideSnapshot;
 }
@@ -56,20 +60,31 @@ export interface TableSnapshot {
 export function snapshotOf(v: MatchView): TableSnapshot {
   const me = v.me;
   const o = v.opponent;
+  const scored = v.lastResult !== null && (v.phase === 'roulette' || v.phase === 'betweenRounds' || v.phase === 'matchOver');
+  // Once a round is scored, its result panel shows every die and every card that was face down to both players. The table
+  // shows the same, so it can turn them over. Before that, it has only what the player is allowed to see.
+  const result = scored ? v.lastResult : null;
+  const mine: PlayerId = v.you;
+  const theirs: PlayerId = v.you === 0 ? 1 : 0;
+  const shownDice = (shown: Array<number | null>, p: PlayerId): Array<number | null> => (result && result.dice[p].length === shown.length ? [...result.dice[p]] : [...shown]);
+  const shownCards = (p: PlayerId): CardCategory[] => (result ? result.revealedFaceDown[p].map((c) => CARD_DEFS[c.name].category) : []);
   return {
     round: v.round,
     target: v.target,
+    outcome: !result ? null : result.winner === null ? 'tie' : result.winner === v.you ? 'me' : 'opp',
     me: {
-      dice: [...me.dice],
-      marks: me.dice.map((d, i) => ({ seen: i === me.visibleDie, peeked: false, locked: !!me.lockedAll[i], blind: d === null })),
+      dice: shownDice(me.dice, mine),
+      marks: me.dice.map((d, i) => ({ seen: i === me.visibleDie, peeked: false, locked: !!me.lockedAll[i], blind: d === null && !result })),
+      faceDownShown: shownCards(mine),
       faceDown: me.faceDown.length,
       hand: me.hand.length,
       losses: me.losses,
       jammed: me.jammed,
     },
     opp: {
-      dice: [...o.dice],
-      marks: o.dice.map((d, i) => ({ seen: i === o.visibleDie, peeked: d !== null && i !== o.visibleDie, locked: !!o.lockedAll[i], blind: false })),
+      dice: shownDice(o.dice, theirs),
+      marks: o.dice.map((d, i) => ({ seen: i === o.visibleDie, peeked: !result && d !== null && i !== o.visibleDie, locked: !!o.lockedAll[i], blind: false })),
+      faceDownShown: shownCards(theirs),
       faceDown: o.faceDownCount,
       hand: o.handSize,
       losses: o.losses,
@@ -325,6 +340,8 @@ export interface Toss {
   spinAxis: Vec3;
   /** Whole turns while in the air, as radians. */
   spinAngle: number;
+  /** A reveal: the die hops a little and turns over once on the spot, instead of being thrown. */
+  flip?: boolean;
 }
 
 export function makeToss(from: [number, number], to: [number, number], rest: Quat, seed: number, fromY = 0): Toss {
@@ -332,6 +349,21 @@ export function makeToss(from: [number, number], to: [number, number], rest: Qua
   const axis: Vec3 = [r.next() - 0.5, r.next() * 0.6 + 0.2, r.next() - 0.5];
   return { from, fromY, to, rest, spinAxis: axis, spinAngle: (2 + Math.floor(r.next() * 2)) * Math.PI * 2 + r.next() * 1.2 };
 }
+
+/** How long a die takes to turn over when it is shown. */
+export const FLIP_MS = 720;
+
+/** A die that was hidden turns over where it lies. It is edge-on half way, which is when its face changes. */
+export function makeFlip(at: [number, number], rest: Quat, seed: number): Toss {
+  const r = new Rng(seed >>> 0);
+  // Over an edge of the cube that is level with the cloth, so half a turn lands it square again, in the same direction.
+  const level = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec3[]).map((v) => quatRotate(rest, v)).filter((v) => Math.abs(v[1]) < 0.05);
+  const axis: Vec3 = level.length > 0 ? level[Math.floor(r.next() * level.length) % level.length] : [1, 0, 0];
+  return { from: at, fromY: 0, to: at, rest, spinAxis: axis, spinAngle: Math.PI, flip: true };
+}
+
+/** How long this toss lasts. */
+export const tossMs = (toss: Toss): number => (toss.flip ? FLIP_MS : TOSS_MS);
 
 export const DIE_SIZE = 0.86;
 /** Height of a die's centre when it rests on the cloth. */
@@ -341,6 +373,14 @@ const easeOut = (u: number) => 1 - (1 - u) * (1 - u) * (1 - u);
 
 /** Where a tossed die is, `ms` after it left the hand. After TOSS_MS it is exactly at rest. */
 export function tossPose(toss: Toss, ms: number): { pos: Vec3; quat: Quat; lift: number } {
+  if (toss.flip) {
+    const f = clamp01(ms / FLIP_MS);
+    // Up in an arc, over once, and down with a small settle.
+    let lift = Math.sin(Math.PI * Math.min(1, f / 0.84)) * 0.55;
+    if (f > 0.84) lift += Math.sin((Math.PI * (f - 0.84)) / 0.16) * 0.05;
+    const quat = quatMul(quatAxisAngle(toss.spinAxis, toss.spinAngle * (1 - smooth(f))), toss.rest);
+    return { pos: [toss.to[0], DIE_REST_Y + lift, toss.to[1]], quat, lift };
+  }
   const u = Math.min(1, Math.max(0, ms / TOSS_MS));
   const fly = Math.min(1, u / 0.68);
   const move = easeOut(fly);
@@ -692,3 +732,38 @@ export function fallAngle(ms: number): number {
 
 /** 0 when your eyes are open to 1 when you have passed out. */
 export const faintAmount = (ms: number): number => smooth(clamp01((ms - KO_AT_MS + 50) / 800));
+
+// ------------------------------------------------------------------ weight: landings and reactions
+
+/** When a die touches the cloth for the first time, ms into its toss. The camera feels it. */
+export const landsAt = (toss: Toss): number => (toss.flip ? FLIP_MS * 0.86 : TOSS_MS * 0.68);
+
+/** A small shake of the camera that dies away: `amp` is how hard (a fraction of a unit), `ms` how long ago. */
+export function impactOffset(amp: number, ms: number): number {
+  if (ms < 0 || amp <= 0) return 0;
+  return amp * Math.exp(-ms / 130) * Math.sin(ms * 0.075);
+}
+
+/** True while an impact is still big enough to see. */
+export const impactLive = (amp: number, ms: number): boolean => amp * Math.exp(-ms / 130) > 0.0006;
+
+/** How long a winning die's two hops last. */
+export const HOP_MS = 820;
+/** Height above the cloth of a winning die, `ms` into its hops: two hops, the second smaller. */
+export function hopLift(ms: number): number {
+  const u = clamp01(ms / HOP_MS);
+  if (u >= 1) return 0;
+  const first = u < 0.55 ? Math.sin((Math.PI * u) / 0.55) * 0.42 : 0;
+  const second = u >= 0.55 ? Math.sin((Math.PI * (u - 0.55)) / 0.45) * 0.2 : 0;
+  return first + second;
+}
+
+/** How long a losing die's flinch lasts. */
+export const FLINCH_MS = 560;
+/** Sideways shudder of a losing die, in units, `ms` into it. */
+export function flinchX(ms: number): number {
+  const u = clamp01(ms / FLINCH_MS);
+  if (u >= 1) return 0;
+  return Math.sin(u * 34) * 0.055 * (1 - u) * (1 - u);
+}
+

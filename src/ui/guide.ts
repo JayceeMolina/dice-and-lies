@@ -1,6 +1,7 @@
 import { CARD_DEFS, CARD_NAMES, CATEGORIES } from '../engine/cards';
 import { CATEGORY_LABELS } from './cardInputs';
 import { h } from './dom';
+import { reducedMotion } from './motion';
 
 let panel: HTMLElement | undefined;
 
@@ -98,8 +99,21 @@ function build(): HTMLElement {
 function sync(): void {
   panel ??= build();
   if (!panel.isConnected) document.body.append(panel);
-  panel.hidden = !open;
   document.body.classList.toggle('guide-open', open);
+  const el = panel;
+  if (open) {
+    el.classList.remove('closing');
+    el.hidden = false;
+  } else if (!el.hidden && !el.classList.contains('closing') && !reducedMotion()) {
+    // It slides away first, and is taken out of the page when that is done.
+    el.classList.add('closing');
+    const done = (): void => {
+      el.classList.remove('closing');
+      if (!open) el.hidden = true;
+    };
+    el.addEventListener('animationend', done, { once: true });
+    window.setTimeout(done, 420);
+  } else if (!el.classList.contains('closing')) el.hidden = !open;
 }
 
 /** Puts the guide on the page. Call once at start-up. */

@@ -5,10 +5,12 @@ import {
   DIE_REST_Y,
   DRINK_MS,
   FACE_NORMALS,
+  FLINCH_MS,
   FACE_VALUES,
   GLASS,
   GLASS_COUNT,
   HAND_FLOOR,
+  HOP_MS,
   HOVER_IN_MS,
   HOVER_OUT_MS,
   HOVER_SCALE,
@@ -31,8 +33,15 @@ import {
   faintAmount,
   fallAngle,
   glassSpots,
+  flinchX,
   handRest,
   hiddenQuat,
+  hopLift,
+  impactLive,
+  impactOffset,
+  landsAt,
+  makeFlip,
+  tossMs,
   hoverSpot,
   inPalm,
   leanAt,
@@ -50,6 +59,7 @@ import {
   tossPose,
   type CardPose,
   type HandPose,
+  type Quat,
   type Vec3,
 } from './layout';
 import type { FeedEntry, Shot } from '../ui/text';
@@ -502,5 +512,117 @@ describe('rings under the dice', () => {
     expect(snap.opp.dice.filter((d) => d !== null)).toHaveLength(1);
     expect(snap.opp.faceDown).toBe(view.opponent.faceDownCount);
     expect(snap.opp.hand).toBe(view.opponent.handSize);
+  });
+});
+
+describe('turning a die over, and the weight of things', () => {
+  const dotAbs = (a: Quat, b: Quat) => Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+
+  it('a die that is shown turns over on the spot and ends exactly at rest', () => {
+    for (let value = 1; value <= 6; value++) {
+      for (const yaw of [0, 0.3, -0.5]) {
+        const rest = restQuat(value, yaw);
+        const toss = makeFlip([1.2, -0.4], rest, value * 13 + 1);
+        const start = tossPose(toss, 0);
+        const end = tossPose(toss, tossMs(toss));
+        expect(dotAbs(end.quat, rest)).toBeCloseTo(1, 6);
+        close(end.pos, [1.2, DIE_REST_Y, -0.4]);
+        // It starts lying square on the cloth too, turned the same way, so nothing jumps when it begins.
+        const axes: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        expect(axes.some((l) => Math.abs(quatRotate(start.quat, l)[1]) > 0.999)).toBe(true);
+        for (const l of axes) {
+          const s = quatRotate(start.quat, l);
+          const best = Math.max(...axes.map((m) => Math.abs(quatRotate(rest, m).reduce((n, c, k) => n + c * s[k], 0))));
+          expect(best).toBeGreaterThan(0.999);
+        }
+        // It is lifted in between, never below the cloth, and edge-on half way.
+        let high = 0;
+        for (let ms = 0; ms <= tossMs(toss); ms += 20) {
+          const p = tossPose(toss, ms);
+          expect(p.pos[1]).toBeGreaterThanOrEqual(DIE_REST_Y - 1e-9);
+          high = Math.max(high, p.lift);
+        }
+        expect(high).toBeGreaterThan(0.3);
+        // Half way the face that was up is edge-on.
+        const upAxis = axes.reduce((best, l) => (Math.abs(quatRotate(rest, l)[1]) > Math.abs(quatRotate(rest, best)[1]) ? l : best), axes[0]);
+        expect(Math.abs(quatRotate(tossPose(toss, tossMs(toss) / 2).quat, upAxis)[1])).toBeLessThan(0.2);
+      }
+    }
+  });
+
+  it('a flip is shorter than a throw and lands before it ends', () => {
+    const flip = makeFlip([0, 0], restQuat(3, 0), 5);
+    const throwing = makeToss([0, 0], [1, 1], restQuat(3, 0), 5);
+    expect(tossMs(flip)).toBeLessThan(tossMs(throwing));
+    expect(landsAt(flip)).toBeLessThan(tossMs(flip));
+    expect(landsAt(throwing)).toBeLessThan(tossMs(throwing));
+  });
+
+  it('a knock shakes the camera, fades away and is over', () => {
+    expect(impactOffset(0.05, -5)).toBe(0);
+    expect(impactOffset(0, 100)).toBe(0);
+    expect(impactLive(0.05, 0)).toBe(true);
+    expect(impactLive(0.05, 1500)).toBe(false);
+    let peak = 0;
+    for (let ms = 0; ms < 600; ms += 4) peak = Math.max(peak, Math.abs(impactOffset(0.05, ms)));
+    expect(peak).toBeGreaterThan(0.01);
+    expect(peak).toBeLessThanOrEqual(0.05);
+    expect(Math.abs(impactOffset(0.05, 1500))).toBeLessThan(0.0007);
+  });
+
+  it('winning dice hop twice and come down, and a losing die shudders and settles', () => {
+    expect(hopLift(0)).toBe(0);
+    expect(hopLift(HOP_MS)).toBe(0);
+    let high = 0;
+    let lows = 0;
+    let prev = 0;
+    for (let ms = 0; ms < HOP_MS; ms += 8) {
+      const y = hopLift(ms);
+      expect(y).toBeGreaterThanOrEqual(0);
+      high = Math.max(high, y);
+      if (y < 0.015 && prev >= 0.015) lows++;
+      prev = y;
+    }
+    expect(high).toBeGreaterThan(0.3);
+    expect(lows).toBeGreaterThanOrEqual(1);
+    expect(flinchX(FLINCH_MS)).toBe(0);
+    let wide = 0;
+    for (let ms = 0; ms < FLINCH_MS; ms += 4) wide = Math.max(wide, Math.abs(flinchX(ms)));
+    expect(wide).toBeGreaterThan(0.02);
+    expect(wide).toBeLessThan(0.1);
+  });
+
+  it('the table is told who won only once the round has been scored', () => {
+    const m = new Match({ seed: 4 });
+    expect(snapshotOf(m.viewFor(0)).outcome).toBeNull();
+    for (let i = 0; i < 50 && m.state.phase === 'playing'; i++) m.dispatch({ type: 'pass', player: m.state.active });
+    const seen = new Set<string | null>();
+    for (const p of [0, 1] as const) seen.add(snapshotOf(m.viewFor(p)).outcome);
+    expect(seen.has(null)).toBe(false);
+    const a = snapshotOf(m.viewFor(0)).outcome;
+    const b = snapshotOf(m.viewFor(1)).outcome;
+    if (a === 'tie') expect(b).toBe('tie');
+    else expect(a).toBe(b === 'me' ? 'opp' : 'me');
+  });
+
+  it('shows every die and the kind of every card that was face down only once the round is scored', () => {
+    const m = new Match({ seed: 9 });
+    const before = snapshotOf(m.viewFor(0));
+    expect(before.opp.dice.filter((d) => d !== null)).toHaveLength(1);
+    expect(before.opp.faceDownShown).toEqual([]);
+    expect(before.me.faceDownShown).toEqual([]);
+    for (let i = 0; i < 50 && m.state.phase === 'playing'; i++) m.dispatch({ type: 'pass', player: m.state.active });
+    const result = m.state.lastResult;
+    expect(result).not.toBeNull();
+    for (const p of [0, 1] as const) {
+      const snap = snapshotOf(m.viewFor(p));
+      expect(snap.me.dice).toEqual(result!.dice[p]);
+      expect(snap.opp.dice).toEqual(result!.dice[p === 0 ? 1 : 0]);
+      expect(snap.opp.dice.every((d) => typeof d === 'number')).toBe(true);
+      // The rings no longer claim a die was peeked or hidden: everything is shown.
+      expect(snap.opp.marks.some((mk) => mk.peeked)).toBe(false);
+      expect(snap.me.marks.some((mk) => mk.blind)).toBe(false);
+      expect(snap.opp.faceDownShown).toHaveLength(result!.revealedFaceDown[p === 0 ? 1 : 0].length);
+    }
   });
 });

@@ -30,7 +30,9 @@ import {
   TABLE,
   THROW_MS,
   THROW_RELEASE_MS,
-  TOSS_MS,
+  FLINCH_MS,
+  HOP_MS,
+  KO_AT_MS,
   cardSpots,
   carryHand,
   diceSpots,
@@ -44,8 +46,14 @@ import {
   handRest,
   SHOULDER_ME,
   SHOULDER_OPP,
+  flinchX,
   hiddenQuat,
+  hopLift,
+  impactLive,
+  impactOffset,
   inPalm,
+  landsAt,
+  makeFlip,
   makeToss,
   marksMask,
   pileSpot,
@@ -55,6 +63,7 @@ import {
   seedOf,
   throwFrom,
   throwHand,
+  tossMs,
   tossPose,
   type CardPose,
   type HandPose,
@@ -134,6 +143,8 @@ export interface TableOptions {
 /** Roughly how many page pixels one pixel of the 3D picture covers, so it matches the pixel art. */
 const CSS_PER_PIXEL = 2;
 const FRAME_MS = 1000 / 30;
+/** How long a face-down card takes to turn over when the round is scored. */
+const CARD_FLIP_MS = 640;
 
 const STANDEE_Z = -3.25;
 const STANDEE_SIZE = 2.7;
@@ -150,6 +161,10 @@ interface DieAnim {
   toss: Toss;
   /** Present while the hand still holds the die. */
   carry: { side: Side; row: [number, number]; at: Vec3 } | null;
+  /** A die that is being shown keeps its old face until it is edge-on, and only then turns up its number. */
+  swap?: { at: number; mats: THREE.MeshLambertMaterial[] };
+  /** Set once the camera has felt it land. */
+  landed?: boolean;
 }
 
 interface DieRig {
@@ -161,8 +176,11 @@ interface DieRig {
   rest: Quat;
   spot: { x: number; z: number };
   anim: DieAnim | null;
-  /** Lifted a little because it is picked. */
+  /** Lifted a little because it is picked. It eases towards `liftGoal`. */
   lift: number;
+  liftGoal: number;
+  /** The round was won (hops) or lost (flinches), from `start`. */
+  react: { kind: 'hop' | 'flinch'; start: number } | null;
 }
 
 interface CardFlight {
@@ -180,6 +198,10 @@ interface CardRig {
   flight: CardFlight | null;
   /** Where it settles when it is not flying. */
   goal: { x: number; y: number; z: number; yaw: number };
+  /** 0 lies back up, -PI lies face up (once the round is scored and it was turned over). */
+  pitch: number;
+  /** Turning over, from `start`. The face goes on at half way. */
+  flip: { start: number; front: THREE.MeshLambertMaterial; swapped?: boolean } | null;
 }
 
 interface GlassRig {
@@ -367,7 +389,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     pick.position.y = 0.018;
     pick.visible = false;
     scene.add(mesh, shadow, marks, pick);
-    const rig: DieRig = { mesh, shadow, marks, pick, value: undefined, rest: [0, 0, 0, 1], spot: { x: 0, z: side === 'me' ? 1 : -1 }, anim: null, lift: 0 };
+    const rig: DieRig = { mesh, shadow, marks, pick, value: undefined, rest: [0, 0, 0, 1], spot: { x: 0, z: side === 'me' ? 1 : -1 }, anim: null, lift: 0, liftGoal: 0, react: null };
     rigs[side].push(rig);
     return rig;
   }
@@ -412,6 +434,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   const fanGeo = keep(new THREE.BoxGeometry(CARD_W, CARD_H, 0.02));
   const fanMats = [cardEdge, cardEdge, cardEdge, cardEdge, cardTop, cardEdge];
   const fan: THREE.Mesh[] = [];
+  /** Where each card of the other side's hand is heading: it glides there rather than jumping. */
+  const fanGoal: Array<{ x: number; y: number; z: number; rz: number }> = [];
 
   function setCardPose(mesh: THREE.Mesh, p: CardPose) {
     mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
@@ -622,7 +646,16 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
 
   const baseLook = new THREE.Vector3(...CAMERA.look);
   const basePos = new THREE.Vector3(...CAMERA.pos);
-  function placeCamera(faint: number) {
+  function impact(amp: number) {
+    if (options.reducedMotion) return;
+    const t = now();
+    const left = impactLive(shakeAmp, t - shakeAt) ? shakeAmp * Math.exp(-(t - shakeAt) / 130) : 0;
+    shakeAmp = Math.min(0.06, left + amp);
+    shakeAt = t;
+    schedule();
+  }
+
+  function placeCamera(faint: number, shake = 0) {
     const aspect = camera.aspect;
     let fov = CAMERA.fov;
     const hfov = 2 * Math.atan(Math.tan((fov * Math.PI) / 360) * aspect);
@@ -632,7 +665,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    camera.position.set(basePos.x + camX * 0.5, basePos.y - camY * 0.18 - faint * 0.9, basePos.z);
+    camera.position.set(basePos.x + camX * 0.5 + shake * 0.35, basePos.y - camY * 0.18 - faint * 0.9 + shake, basePos.z);
     camera.lookAt(baseLook.x + camX * 0.25, baseLook.y - faint * 1.1, baseLook.z);
     camera.rotateZ(faint * 0.1);
     // Lids, in front of the lens.
@@ -659,10 +692,15 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   let lastRound = -1;
   let lastTarget = -1;
   let lastFeedId = 0;
+  let lastOutcome: TableSnapshot['outcome'] = null;
   let lastShotId = 0;
   let chipPop = -1000;
+  let chipThumped = true;
+  // A knock to the table: how hard, and when. It shakes the camera for a moment (see `impact`).
+  let shakeAmp = 0;
+  let shakeAt = -1e6;
   let labels: TableLabels = { myName: '', oppName: '' };
-  let ko: { side: Side; start: number } | null = null;
+  let ko: { side: Side; start: number; thumped?: boolean } | null = null;
   let drink: { side: Side; index: number; start: number } | null = null;
   const shownLosses: Record<Side, number> = { me: 0, opp: 0 };
   let origin: { card: CardName; x: number; y: number; t: number } | null = null;
@@ -693,8 +731,31 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     // dice
     for (const side of SIDES) {
       for (const rig of rigs[side]) {
+        // A die that is picked or hovered over rises and settles, rather than jumping.
+        if (rig.lift !== rig.liftGoal) {
+          const d = rig.liftGoal - rig.lift;
+          rig.lift = Math.abs(d) < 0.004 ? rig.liftGoal : rig.lift + d * 0.3;
+          busy = true;
+          if (!rig.anim && !rig.react) placeDie(rig, [rig.spot.x, DIE_REST_Y, rig.spot.z], rig.rest);
+        }
         const a = rig.anim;
-        if (!a) continue;
+        if (!a) {
+          const r = rig.react;
+          if (r) {
+            // The round is scored: the winner's dice hop, the loser's flinch.
+            const rms = t - r.start;
+            busy = true;
+            if (rms >= (r.kind === 'hop' ? HOP_MS : FLINCH_MS)) {
+              rig.react = null;
+              placeDie(rig, [rig.spot.x, DIE_REST_Y, rig.spot.z], rig.rest);
+            } else if (rms >= 0) {
+              const dx = r.kind === 'flinch' ? flinchX(rms) : 0;
+              const dy = r.kind === 'hop' ? hopLift(rms) : 0;
+              placeDie(rig, [rig.spot.x + dx, DIE_REST_Y + dy, rig.spot.z], rig.rest);
+            }
+          }
+          continue;
+        }
         const ms = t - a.start;
         busy = true;
         if (ms < 0) continue;
@@ -710,7 +771,18 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
         const since = ms - (a.carry ? THROW_RELEASE_MS : 0);
         const pose = tossPose(a.toss, since);
         placeDie(rig, pose.pos, pose.quat);
-        if (since >= TOSS_MS) {
+        // A die being shown turns up its number once it is edge-on, so the face never just changes under you.
+        if (a.swap && since >= a.swap.at) {
+          rig.mesh.material = a.swap.mats;
+          a.swap = undefined;
+        }
+        // The first touch of the cloth shakes the table a little: more for your own dice, which are close.
+        if (!a.landed && since >= landsAt(a.toss)) {
+          a.landed = true;
+          impact(a.toss.flip ? 0.006 : side === 'me' ? 0.014 : 0.009);
+        }
+        if (since >= tossMs(a.toss)) {
+          if (a.swap) rig.mesh.material = a.swap.mats;
           rig.anim = null;
           placeDie(rig, [rig.spot.x, DIE_REST_Y, rig.spot.z], rig.rest);
         }
@@ -727,13 +799,36 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
           if (ms < 0) continue;
           setCardPose(c.mesh, placePose(f.from.pos, f.from.yaw, { ...f.to, yaw: f.to.yaw }, Math.min(ms, PLACE_MS)));
           if (ms >= PLACE_MS) c.flight = null;
+        } else if (c.flip) {
+          // Being turned over where it lies: up in a small arc, over once, and down again.
+          const ms = t - c.flip.start;
+          busy = true;
+          if (ms >= 0) {
+            const u = Math.min(1, ms / CARD_FLIP_MS);
+            if (u >= 0.5 && !c.flip.swapped) {
+              c.flip.swapped = true;
+              const mats = backMats.slice();
+              mats[3] = c.flip.front;
+              c.mesh.material = mats;
+            }
+            c.pitch = -Math.PI * u * u * (3 - 2 * u);
+            c.mesh.position.set(c.goal.x, c.goal.y + Math.sin(Math.PI * u) * 0.55, c.goal.z);
+            c.mesh.rotation.set(c.pitch, c.goal.yaw, 0, 'YXZ');
+            if (u >= 1) {
+              c.pitch = -Math.PI;
+              c.flip = null;
+              c.mesh.position.set(c.goal.x, c.goal.y, c.goal.z);
+              c.mesh.rotation.set(c.pitch, c.goal.yaw, 0, 'YXZ');
+              impact(0.007);
+            }
+          }
         } else {
           const p = c.mesh.position;
           const k = options.reducedMotion ? 1 : 0.22;
           p.x += (c.goal.x - p.x) * k;
           p.y += (c.goal.y - p.y) * k;
           p.z += (c.goal.z - p.z) * k;
-          c.mesh.rotation.set(0, c.mesh.rotation.y + (c.goal.yaw - c.mesh.rotation.y) * k, 0, 'YXZ');
+          c.mesh.rotation.set(c.pitch, c.mesh.rotation.y + (c.goal.yaw - c.mesh.rotation.y) * k, 0, 'YXZ');
           if (Math.abs(c.goal.x - p.x) + Math.abs(c.goal.z - p.z) > 0.004) busy = true;
         }
       }
@@ -795,6 +890,11 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       const ms = t - ko.start;
       if (ko.side === 'opp') {
         standeeGroup.rotation.x = -fallAngle(ms);
+        // The cut-out hits the table.
+        if (!ko.thumped && ms >= KO_AT_MS + 560 && ms < KO_AT_MS + 2000) {
+          ko.thumped = true;
+          impact(0.05);
+        }
         standeeShadow.visible = ms < 2500;
         // Stars circle the spot where the head went down.
         const show = ms > 2350 && ms < 5200;
@@ -839,6 +939,21 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       }
     }
 
+    // the other side's hand glides into its fan
+    for (let i = 0; i < fan.length; i++) {
+      const c = fan[i];
+      const g = fanGoal[i];
+      if (!g) continue;
+      const left = Math.abs(g.x - c.position.x) + Math.abs(g.y - c.position.y) + Math.abs(g.z - c.position.z) + Math.abs(g.rz - c.rotation.z);
+      if (left < 0.003) continue;
+      const k = options.reducedMotion ? 1 : 0.2;
+      c.position.x += (g.x - c.position.x) * k;
+      c.position.y += (g.y - c.position.y) * k;
+      c.position.z += (g.z - c.position.z) * k;
+      c.rotation.z += (g.rz - c.rotation.z) * k;
+      busy = true;
+    }
+
     // the cut-out breathes
     if (ambient) {
       const s = t / 1000;
@@ -848,6 +963,10 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
 
     // the chip drops in with a small overshoot
     const pop = (t - chipPop) / 450;
+    if (pop > 0.82 && pop < 1.2 && !chipThumped) {
+      chipThumped = true;
+      impact(0.008);
+    }
     if (pop < 1) {
       const c1 = 1.9;
       const back = 1 + (c1 + 1) * Math.pow(pop - 1, 3) + c1 * Math.pow(pop - 1, 2);
@@ -872,7 +991,10 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     }
 
     if (ambient) bar.update(t / 1000);
-    placeCamera(faint);
+    const since = t - shakeAt;
+    const live = impactLive(shakeAmp, since);
+    if (live) busy = true;
+    placeCamera(faint, live ? impactOffset(shakeAmp, since) : 0);
     renderer.render(scene, camera);
     if (busy || ambient || pointerIn) schedule();
   }
@@ -941,6 +1063,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     const cardPlayed = plays.some((p) => p.kind === 'card');
     const rolledBy = plays.some((p) => p.kind === 'reroll' && p.side === side);
     const changed: number[] = [];
+    // Dice that were hidden and are now shown (a Peek, or the round being scored): they turn over where they lie.
+    const flips: Array<{ i: number; hidden: THREE.MeshLambertMaterial[] }> = [];
     values.forEach((value, i) => {
       const isNew = i >= list.length;
       const rig = isNew ? addDie(side) : list[i];
@@ -951,12 +1075,11 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
         if (!rig.anim) placeDie(rig, [spot.x, DIE_REST_Y, spot.z], rig.rest);
         return;
       }
-      const wasHidden = rig.value === null || value === null;
+      const wasHidden = !isNew && rig.value === null && value !== null;
+      const hidden = rig.mesh.material as THREE.MeshLambertMaterial[];
       showDie(rig, value, snap.round, i, side, spot.yaw);
       changed.push(i);
-      // Peek (or a hidden die coming into view) is a reveal, not a throw: the cube just turns to show itself.
-      const reveal = !isNew && !newRound && !first && wasHidden && !cardPlayed && !rolledBy && side === 'opp';
-      if (reveal) placeDie(rig, [spot.x, DIE_REST_Y, spot.z], rig.rest);
+      if (wasHidden && !newRound && !first) flips.push({ i, hidden });
     });
     if (changed.length === 0) return;
 
@@ -971,10 +1094,24 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       return;
     }
     const t0 = now();
+    // Shown dice: one after another, each keeping its old face until it is edge-on.
+    flips.forEach(({ i, hidden }, n) => {
+      const r = list[i];
+      const shown = r.mesh.material as THREE.MeshLambertMaterial[];
+      r.mesh.material = hidden;
+      const toss = makeFlip([r.spot.x, r.spot.z], r.rest, seeds(i));
+      r.anim = { start: t0 + n * 170, toss, carry: null, swap: { at: tossMs(toss) * 0.5, mats: shown } };
+    });
+    const isFlip = new Set(flips.map((f) => f.i));
+    const thrown = changed.filter((i) => !isFlip.has(i));
+    if (thrown.length === 0) {
+      schedule();
+      return;
+    }
     if (byHand) {
-      const row: [number, number] = [changed.reduce((a, i) => a + list[i].spot.x, 0) / changed.length, spots[changed[0]].z];
+      const row: [number, number] = [thrown.reduce((a, i) => a + list[i].spot.x, 0) / thrown.length, spots[thrown[0]].z];
       const from = throwFrom(side, row);
-      for (const i of changed) {
+      for (const i of thrown) {
         const r = list[i];
         const at: Vec3 = [r.mesh.position.x, Math.max(DIE_REST_Y, r.mesh.position.y), r.mesh.position.z];
         const f: Vec3 = [from[0] + (i - (list.length - 1) / 2) * 0.1, from[1], from[2]];
@@ -986,7 +1123,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       }
       runHand(hands[side].main, THROW_MS, (ms) => throwHand(side, row, ms));
     } else {
-      for (const i of changed) {
+      for (const i of thrown) {
         const r = list[i];
         r.anim = { start: t0, toss: makeToss([r.spot.x, r.spot.z], [r.spot.x, r.spot.z], r.rest, seeds(i)), carry: null };
       }
@@ -1008,9 +1145,12 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
         rig.pick.visible = can || picked;
         rig.pick.material = picked || hot ? pickedMat : hintMat;
         const wantLift = picked ? 0.16 : hot ? 0.08 : 0;
+        rig.liftGoal = wantLift;
         if (rig.lift !== wantLift) {
-          rig.lift = wantLift;
-          if (!rig.anim) placeDie(rig, [rig.spot.x, DIE_REST_Y, rig.spot.z], rig.rest);
+          if (options.reducedMotion) {
+            rig.lift = wantLift;
+            if (!rig.anim) placeDie(rig, [rig.spot.x, DIE_REST_Y, rig.spot.z], rig.rest);
+          } else schedule();
         }
       });
     }
@@ -1087,7 +1227,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       let c = list[i];
       const isNew = !c;
       if (!c) {
-        c = { mesh: newCard(), flight: null, goal: spot };
+        c = { mesh: newCard(), flight: null, goal: spot, pitch: 0, flip: null };
         list.push(c);
       }
       c.goal = spot;
@@ -1137,8 +1277,12 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     lastFeedId = Math.max(lastFeedId, newest);
     if (newRound && !first) clearPile();
 
+    // True only on the update that first shows a scored round.
+    const scoredNow = !first && lastOutcome === null && snap.outcome !== null;
+    lastOutcome = snap.outcome;
     syncDice('opp', snap, fresh, newRound, first);
     syncDice('me', snap, fresh, newRound, first);
+    reactToScore(snap, scoredNow);
 
     // Cards that were played first (flipped face-down ones leave their place), then those set down.
     playCards(snap, fresh);
@@ -1146,7 +1290,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     for (const p of fresh) if (p.kind === 'faceDown') placed[p.side]++;
     syncCards('me', snap.me.faceDown, placed);
     syncCards('opp', snap.opp.faceDown, placed);
-    syncFan(snap.opp.hand);
+    revealCards(snap, scoredNow, first);
+    syncFan(snap.opp.hand, first);
 
     syncGlasses(snap, events);
 
@@ -1155,6 +1300,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       chipTex.needsUpdate = true;
       lastTarget = snap.target;
       chipPop = options.reducedMotion || first ? -1000 : now();
+      chipThumped = chipPop < 0;
     }
 
     pickers = input.pickers;
@@ -1203,29 +1349,87 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     }
   }
 
+  /**
+   * The round has just been scored: once the other side's dice have been turned over, the winner's dice hop
+   * and the loser's flinch. A tie moves nothing. This is only for show, and everyone already sees the result.
+   */
+  function reactToScore(snap: TableSnapshot, scoredNow: boolean) {
+    if (!scoredNow || options.reducedMotion || snap.outcome === null || snap.outcome === 'tie') return;
+    const wait = 1000 + 170 * Math.max(0, rigs.opp.length - 1);
+    const t0 = now() + wait;
+    for (const side of SIDES) {
+      const won = side === snap.outcome;
+      rigs[side].forEach((rig, i) => {
+        rig.react = { kind: won ? 'hop' : 'flinch', start: t0 + i * (won ? 110 : 50) };
+      });
+    }
+    schedule();
+  }
+
+  /**
+   * When the round is scored, the cards that were still face down turn over (everyone is shown them on the result
+   * panel). They go one at a time after the dice. If this is the first look at an already scored round, or motion
+   * is off, they are simply lying face up.
+   */
+  function revealCards(snap: TableSnapshot, scoredNow: boolean, first: boolean) {
+    for (const side of SIDES) {
+      const faces = snap[side].faceDownShown;
+      if (faces.length === 0) continue;
+      cards[side].forEach((c, i) => {
+        const category = faces[i];
+        if (!category || c.pitch !== 0 || c.flip) return;
+        const front = frontMat(category);
+        if (first || options.reducedMotion || !scoredNow) {
+          if (!first && !options.reducedMotion) return;
+          const mats = backMats.slice();
+          mats[3] = front;
+          c.mesh.material = mats;
+          c.pitch = -Math.PI;
+          c.mesh.rotation.set(c.pitch, c.goal.yaw, 0, 'YXZ');
+          return;
+        }
+        c.flip = { start: now() + 800 + 170 * Math.max(0, rigs.opp.length - 1) + (side === 'opp' ? 0 : 130) + i * 230, front };
+      });
+    }
+    schedule();
+  }
+
   function clearPile() {
     for (const m of pile.splice(0)) leaving.push({ mesh: m, start: now(), dir: 1 });
     schedule();
   }
 
-  function syncFan(count: number) {
+  function syncFan(count: number, instant: boolean) {
     const n = Math.min(count, 9);
     while (fan.length > n) {
       const c = fan.pop() as THREE.Mesh;
+      fanGoal.pop();
       scene.remove(c);
     }
+    const added: number[] = [];
     while (fan.length < n) {
       const c = new THREE.Mesh(fanGeo, fanMats);
       scene.add(c);
+      added.push(fan.length);
       fan.push(c);
+      fanGoal.push({ x: 0, y: 0, z: 0, rz: 0 });
     }
     const spread = Math.min(0.2, 1.1 / Math.max(1, n));
     fan.forEach((c, i) => {
       const a = (i - (n - 1) / 2) * spread;
-      c.position.set(0.2 + Math.sin(a) * 1.1, 0.4 + Math.cos(a) * 0.36 + i * 0.001, -2.98 - i * 0.012);
-      c.rotation.set(-0.28, 0, -a);
+      const goal = { x: 0.2 + Math.sin(a) * 1.1, y: 0.4 + Math.cos(a) * 0.36 + i * 0.001, z: -2.98 - i * 0.012, rz: -a };
+      fanGoal[i] = goal;
       c.scale.setScalar(0.78);
+      if (instant || options.reducedMotion) {
+        c.position.set(goal.x, goal.y, goal.z);
+        c.rotation.set(-0.28, 0, goal.rz);
+      } else if (added.includes(i)) {
+        // A card dealt in: it drops from above the back of the table and fans out with the others.
+        c.position.set(goal.x + 1.4, goal.y + 1.3, goal.z - 0.5);
+        c.rotation.set(-0.28, 0, goal.rz + 0.9);
+      } else c.rotation.x = -0.28;
     });
+    if (!instant) schedule();
   }
 
   function syncGlasses(snap: TableSnapshot, events: TableEvents) {

@@ -46,7 +46,7 @@ The table is a small bar, seen from your stool. Wood panelling, a back-bar of bo
 - **Drink Roulette** is each player's tolerance: six glasses, **all the same drink**, standing in a column down the edge of the table at each player's right hand (the right of the picture for you, the left of the picture for your opponent), so they stay out of the way of the dice and your hands. The first shot is the glass furthest from its drinker, and the column works towards their corner. After a loss the hand takes the next glass, drinks it and puts it down on its side, with its top pointing at the middle of the table. If it was one too many, you see your eyes close and the camera sink, or your opponent's cut-out topple backwards.
 - **Dice** can be clicked right on the table when a card asks you to choose one. The buttons below still work, and so does the keyboard.
 
-It is a picture of the same game: it is drawn only from what the page already shows you, so hidden dice stay as "?" and it never decides anything. The **3D table** button in the header turns it off. The flat table, which has everything the 3D one shows, appears instead if your browser cannot do 3D or you turn it off, and it is also what a screen reader reads. With "reduce motion" set in your system, the 3D table shows each result without the movement.
+It is a picture of the same game: it is drawn only from what the page already shows you, so hidden dice stay as "?" and it never decides anything. The **3D table** button in the header turns it off. The flat table, which has everything the 3D one shows, appears instead if your browser cannot do 3D or you turn it off, and it is also what a screen reader reads. At the end of a round the table turns over the other side's hidden dice and face-down cards (the result panel lists the same things), then the winner's dice hop and the loser's flinch. Dice land with a small thump, and picked dice rise smoothly. The page around it moves too: cards are dealt into your hand and slide together when one leaves, the target number spins to its new value, the glass you drink tips over, the result rows arrive one by one, and a match win throws confetti. With "reduce motion" set in your system, all of it is switched off: the table and the page show each result without the movement.
 
 Everything is built in code (boxes, cylinders and pixel textures drawn on a canvas) with three.js, which is bundled with the game. No models, images or sounds are downloaded.
 
@@ -145,6 +145,7 @@ src/ui/
   online.ts     an online match as seen from one browser (same shape as the bot game)
   game.ts       runs one match: you vs the bot, bot delays, the turn clock
   view.ts       draws the table, cards, dice, the Drink Roulette tray and its animation
+  motion.ts     the page's movement: deals, slides, counters, confetti. The page is rebuilt on every redraw, so it remembers what was there and plays only what is new
   sprites.ts    all pixel art, drawn as letter grids (glasses, card icons, player pictures)
   text.ts       the Drink Roulette result line, the odds wording and what "On the table" may show
   guide.ts      the Guide panel docked on the right (how drawing works, plus every card with its copies), built from the engine's card list

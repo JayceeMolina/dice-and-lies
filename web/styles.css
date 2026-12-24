@@ -201,10 +201,8 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 
 /* Which card was just played, for a moment, over the table. The feed says the same in words. */
 .toasts { position: absolute; left: 0; right: 0; top: .6rem; display: grid; gap: .35rem; justify-items: center; pointer-events: none; }
-.toast { padding: .2rem .8rem; background: rgba(22, 13, 31, .86); border: 2px solid var(--cat, var(--edge)); border-radius: 8px; font: 700 1.15rem var(--pixel); color: var(--text); box-shadow: 0 3px 0 rgba(0, 0, 0, .4); animation: toast 2.6s ease-out both; }
+.toast { padding: .2rem .8rem; background: rgba(22, 13, 31, .86); border: 2px solid var(--cat, var(--edge)); border-radius: 8px; font: 700 1.15rem var(--pixel); color: var(--text); box-shadow: 0 3px 0 rgba(0, 0, 0, .4); }
 .toast.me { border-bottom-width: 4px; }
-@keyframes toast { 0% { opacity: 0; transform: translateY(-.5rem); } 10%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-.3rem); } }
-@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
 /* With the 3D table showing, the flat dice and trays stay for screen readers only. */
 .sr { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -291,9 +289,6 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .entry .back { display: inline-block; width: 1rem; height: 1.4rem; margin-right: .4rem; vertical-align: middle; }
 .entry.newest { background: #3d2560; }
 .entry.newest .name { font-size: 1.35rem; }
-.entry.fresh { animation: pop .5s ease-out; }
-@keyframes pop { from { transform: scale(.96); box-shadow: 0 0 0 0 var(--amber); } 60% { box-shadow: 0 0 0 6px rgba(242, 163, 58, .4); } to { transform: none; box-shadow: 0 0 0 0 transparent; } }
-@media (prefers-reduced-motion: reduce) { .entry.fresh { animation: none; } }
 /* Rail mode: stays in view while the page scrolls, and scrolls on its own if it gets long. */
 @media (min-width: 56rem) { body:not(.guide-open) .feed { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; } }
 @media (min-width: 90rem) { body.guide-open .feed { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; } }
@@ -494,3 +489,53 @@ button, .card, .field, summary { touch-action: manipulation; }
   body.in-game .seat.theirs .notes, body.in-game .seat.theirs .tally { display: none; }
   body.in-game .cards .card { flex-basis: 7.6rem; width: 7.6rem; min-height: 0; }
 }
+
+/* ------------------------------------------------------------------ movement
+   The page is rebuilt on every redraw, so what arrives, moves or changes is played from src/ui/motion.ts. This is the rest:
+   things that run on their own. Nothing here is needed to play, and all of it is off when the system asks for less motion. */
+.timer i { transition: width .12s linear; }
+.confetti { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+.confetti i { position: absolute; left: 50%; top: 36%; border: 2px solid var(--ink); }
+.sting { position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 50% 45%, transparent 30%, rgba(232, 69, 107, .6) 100%); }
+.card.ghost { box-shadow: 0 5px 0 var(--ink); }
+.result tr.won th, .result tr.won td { color: var(--amber); }
+.result tr.won th::before { content: ""; display: inline-block; width: .55rem; height: .55rem; margin-right: .45rem; background: var(--amber); border: 2px solid var(--ink); transform: rotate(45deg); }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Feed: a new entry slides in with a glow in its card's colour. The others glide down (motion.ts). */
+  .entry.fresh { animation: entry-in .5s cubic-bezier(.2, 1.1, .3, 1) both, entry-glow 1.2s ease-out; }
+  @keyframes entry-in { from { opacity: 0; transform: translateX(-1.5rem) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes entry-glow { 0% { box-shadow: 0 0 0 0 var(--cat, var(--amber)); background: #6a4797; } 100% { box-shadow: 0 0 0 .8rem transparent; background: #3d2560; } }
+
+  /* Guide: slides in from the edge, and out again. */
+  .guide:not([hidden]) { animation: guide-in .28s cubic-bezier(.2, .9, .25, 1) both; }
+  .guide.closing { animation: guide-out .22s cubic-bezier(.5, 0, .9, .5) both; }
+  @keyframes guide-in { from { transform: translateX(100%); } to { transform: none; } }
+  @keyframes guide-out { from { transform: none; } to { transform: translateX(100%); } }
+
+  /* Tolerance: the glass you are about to drink bobs, and a jam badge pulses. */
+  .glasses li.next { animation: sip 1.8s ease-in-out infinite; }
+  @keyframes sip { 0%, 100% { transform: translateY(-3px); } 50% { transform: translateY(-7px) rotate(-3deg); } }
+  .badge { animation: warn 1.4s ease-in-out infinite; }
+  @keyframes warn { 0%, 100% { box-shadow: 0 0 0 0 rgba(232, 69, 107, .7); } 50% { box-shadow: 0 0 0 5px rgba(232, 69, 107, 0); } }
+
+  /* The button that moves the game on breathes, so a quiet screen still says what to press. */
+  button.primary.cta:not(:disabled) { animation: cta 1.9s ease-out infinite; }
+  button.primary.cta:hover:not(:disabled) { animation: none; }
+  @keyframes cta { 0%, 100% { box-shadow: 0 4px 0 var(--ink), 0 0 0 0 rgba(242, 163, 58, .65); } 60% { box-shadow: 0 4px 0 var(--ink), 0 0 0 .6rem rgba(242, 163, 58, 0); } }
+  /* The second tap of "Tap again to pass" glows instead of moving, so the button stays exactly where a thumb is aiming. */
+  .btns button.asking { animation: ask .6s ease-in-out infinite alternate; }
+  @keyframes ask { from { box-shadow: 0 4px 0 var(--ink), 0 0 0 0 rgba(255, 255, 255, .0); } to { box-shadow: 0 4px 0 var(--ink), 0 0 0 .45rem rgba(255, 255, 255, .35); } }
+
+  /* An offensive card is waiting for your answer: the box pulses red. */
+  .status.alert { animation: alarm 1.1s ease-in-out infinite; }
+  @keyframes alarm { 0%, 100% { box-shadow: 0 5px 0 var(--ink), inset 0 0 0 3px var(--cranberry); } 50% { box-shadow: 0 5px 0 var(--ink), inset 0 0 0 6px #ff7d9a, 0 0 1.4rem rgba(232, 69, 107, .45); } }
+
+  /* The lobby's glass leans like it is about to clink. */
+  .lobby h1 .sprite { transform-origin: 50% 90%; animation: clink 4.2s ease-in-out infinite; }
+  @keyframes clink { 0%, 70%, 100% { transform: rotate(0); } 78% { transform: rotate(-12deg); } 86% { transform: rotate(8deg); } 93% { transform: rotate(-3deg); } }
+
+  /* Cards: they tilt towards the pointer a little and press down when tapped. */
+  .card:active:not(:disabled) { transform: translateY(-2px) scale(.98); box-shadow: 0 3px 0 var(--ink); transition-duration: .05s; }
+}
+

@@ -6,6 +6,7 @@
  */
 import type { CardCategory, CardName, MatchView, PlayerId } from '../engine/types';
 import type { FeedEntry, Shot } from '../ui/text';
+import { reducedMotion } from '../ui/motion';
 import { eventsOf, snapshotOf } from './layout';
 import type { Pickers, TableLabels, TableScene } from './scene';
 
@@ -81,7 +82,27 @@ function toast(text: string, category: CardCategory, side: 'me' | 'opp'): void {
   t.textContent = text;
   toasts.append(t);
   while (toasts.children.length > 3) toasts.firstElementChild?.remove();
-  window.setTimeout(() => t.remove(), 2600);
+  // Drawn with the animation call rather than a style rule: the page is rebuilt often and moves this element every time,
+  // which would start a style animation over from the beginning.
+  if (reducedMotion() || typeof t.animate !== 'function') {
+    window.setTimeout(() => t.remove(), 2600);
+    return;
+  }
+  const side_ = side === 'me' ? 1 : -1;
+  t.animate(
+    [
+      { opacity: 0, transform: `translate(${side_ * -1.6}rem, -.9rem) scale(.78)` },
+      { opacity: 1, transform: `translate(0, .15rem) scale(1.08)`, offset: 0.09 },
+      { opacity: 1, transform: 'none', offset: 0.15 },
+      { opacity: 1, transform: 'none', offset: 0.82 },
+      { opacity: 0, transform: 'translateY(-.5rem) scale(.96)' },
+    ],
+    { duration: 2600, easing: 'ease-out', fill: 'both' },
+  ).onfinish = () => t.remove();
+  t.animate(
+    [{ boxShadow: '0 3px 0 rgba(0,0,0,.4), 0 0 0 0 var(--cat, #7a58a8)' }, { boxShadow: '0 3px 0 rgba(0,0,0,.4), 0 0 0 .7rem transparent' }],
+    { duration: 700, easing: 'ease-out', delay: 120 },
+  );
 }
 
 async function load(): Promise<void> {

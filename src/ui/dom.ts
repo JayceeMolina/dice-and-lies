@@ -12,6 +12,8 @@ export interface Props {
   /** For a label: the id of the field it names. */
   for?: string;
   onclick?: () => void;
+  /** data-* attributes, by name without the `data-`. The page's movement (motion.ts) reads these. */
+  data?: Record<string, string | number | undefined>;
 }
 
 /** Tiny element builder: h('button', { class: 'primary', onclick }, 'Pass'). */
@@ -29,6 +31,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   if (props.disabled) el.setAttribute('disabled', '');
   if (props.for) el.setAttribute('for', props.for);
   if (props.onclick) el.addEventListener('click', props.onclick);
+  if (props.data) for (const [k, v] of Object.entries(props.data)) if (v !== undefined) el.setAttribute(`data-${k}`, String(v));
   for (const kid of kids) {
     if (kid === null || kid === undefined || kid === false) continue;
     el.append(typeof kid === 'object' ? kid : String(kid));

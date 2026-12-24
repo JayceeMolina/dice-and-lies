@@ -7,6 +7,7 @@ import { renderLobby, renderWaiting, type LobbyState } from './lobby';
 import { OnlineGame } from './online';
 import type { Profile } from '../net/protocol';
 import { freshUi, render } from './view';
+import { reducedMotion, screenIn } from './motion';
 import { releaseStage, whenTable3dChanges } from '../table3d/stage';
 import { installSound, sound } from '../audio/engine';
 import { holdSoundFocus } from '../audio/panel';
@@ -44,7 +45,14 @@ const tick = (): void => {
     const low = left <= LOW_TIME_MS;
     box?.classList.toggle('low', low);
     const secs = box?.querySelector('.secs');
-    if (secs) secs.textContent = low ? `${Math.ceil(left / 1000)}s` : '';
+    if (secs) {
+      const text = low ? `${Math.ceil(left / 1000)}s` : '';
+      // Each second that counts down gives a small tick of its own.
+      if (text !== secs.textContent) {
+        secs.textContent = text;
+        if (text && !reducedMotion()) secs.animate([{ transform: 'scale(1.5)', color: '#fff' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+      }
+    }
     if (!low) warned = false;
     else if (!warned && !held && left <= BUZZ_AT_MS) {
       warned = true;
@@ -52,6 +60,9 @@ const tick = (): void => {
     }
   } else if (!bar) warned = false;
 };
+
+/** Which screen is showing, so a change of screen fades in once and an ordinary redraw does not. */
+let screen = '';
 
 const draw = (): void => {
   const target = root;
@@ -71,6 +82,11 @@ const draw = (): void => {
   keepFocus();
   tick();
   syncTitle();
+  const now = mode.kind === 'lobby' ? 'lobby' : mode.kind === 'online' && mode.game.waiting ? 'waiting' : 'game';
+  if (now !== screen) {
+    screen = now;
+    screenIn(target);
+  }
   // While a game is open the screen stays on: a phone that falls asleep drops its connection.
   keepAwake(mode.kind !== 'lobby');
   document.body.classList.toggle('in-game', mode.kind !== 'lobby' && !(mode.kind === 'online' && mode.game.waiting));

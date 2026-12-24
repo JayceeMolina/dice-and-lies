@@ -18,6 +18,7 @@ import { sound } from '../audio/engine';
 import { cuesFor, type Heard } from '../audio/cues';
 import { soundPanel } from '../audio/panel';
 import { tensionFor } from '../audio/music';
+import { captureMotion, playMotion } from './motion';
 
 /** What you have selected on screen. Lives only in the browser, never in the engine. */
 export interface UiState {
@@ -86,6 +87,7 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
       refresh();
     },
     newMatch: () => {
+      matchEpoch++;
       game.newMatch();
       Object.assign(ui, freshUi());
       refresh();
@@ -109,13 +111,19 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
   // The hand scrolls sideways on a phone. A redraw must not throw it back to the first card.
   const scrolled = Array.from(root.querySelectorAll<HTMLElement>('.cards'), (el) => el.scrollLeft);
 
+  // What is on the page now, so that only what is new moves once the page has been rebuilt.
+  const before = captureMotion(root);
+  const shape = { round: v.round, losses: v.me.losses + v.opponent.losses };
+  if (shape.round < lastShape.round || shape.losses < lastShape.losses) matchEpoch++;
+  lastShape = shape;
+
   const labelled = (long: string, short: string): Child[] => [h('span', { class: 'long' }, long), h('span', { class: 'short' }, short)];
   root.replaceChildren(
     h(
       'header',
       { class: 'top' },
       h('h1', {}, glassSprite('full'), h('span', {}, 'Dice & Lies')),
-      h('p', { class: 'round' }, `Round ${v.round}, ${v.me.dice.length} dice each, ${v.actionsPerTurn} ${v.actionsPerTurn === 1 ? 'action' : 'actions'} per turn`),
+      h('p', { class: 'round', data: { key: 'round', val: v.round, bump: 'slide' } }, `Round ${v.round}, ${v.me.dice.length} dice each, ${v.actionsPerTurn} ${v.actionsPerTurn === 1 ? 'action' : 'actions'} per turn`),
       h(
         'div',
         { class: 'tools' },
@@ -156,6 +164,7 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
   root.querySelectorAll<HTMLElement>('.cards').forEach((el, i) => {
     if (scrolled[i]) el.scrollLeft = scrolled[i];
   });
+  playMotion(root, before, String(v.round));
   keepSelectedInView(ctx);
 }
 
@@ -218,10 +227,12 @@ function shotAge(ui: UiState): number | null {
 
 const PIP_CELLS: number[][] = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 
-function die(value: number | null, cls = ''): HTMLElement {
-  if (value === null) return h('span', { class: `die unknown ${cls}`, label: 'Unknown die' }, '?');
+function die(value: number | null, cls = '', key?: string): HTMLElement {
+  // The flat dice tumble when their number changes. `key` is given only to the big ones.
+  const data = key ? { key, val: value ?? '?', bump: 'roll' } : undefined;
+  if (value === null) return h('span', { class: `die unknown ${cls}`, label: 'Unknown die', data }, '?');
   const cells = Array.from({ length: 9 }, (_, i) => h('i', { class: PIP_CELLS[value].includes(i) ? 'pip' : '' }));
-  return h('span', { class: `die ${cls}`, label: `Die showing ${value}` }, ...cells);
+  return h('span', { class: `die ${cls}`, label: `Die showing ${value}`, data }, ...cells);
 }
 
 type NoteKind = 'seen' | 'peeked' | 'blind' | 'locked';
@@ -244,7 +255,7 @@ function slot(value: number | null, i: number, seat: Seat, mineSeat: boolean): H
   return h(
     'div',
     { class: 'slot' },
-    die(value, i === seat.visibleDie ? 'seen' : ''),
+    die(value, i === seat.visibleDie ? 'seen' : '', `die-${mineSeat ? 'me' : 'opp'}-${i}`),
     h('small', {}, `Die ${i + 1}`),
     h('small', {}, notes.map((n) => n.text).join(', ') || '\u00a0'),
   );
@@ -254,7 +265,7 @@ function slot(value: number | null, i: number, seat: Seat, mineSeat: boolean): H
  * Tolerance meter: six glasses. Each loss drains one, so a full glass is tolerance you still have. The
  * last glass is the limit. The number beside them is the chance that the next shot is one too many.
  */
-function shots(losses: number): HTMLElement {
+function shots(losses: number, seatKey: string): HTMLElement {
   const next = Math.min(losses + 1, 6);
   return h(
     'div',
@@ -269,6 +280,7 @@ function shots(losses: number): HTMLElement {
           {
             class: n <= losses ? 'gone' : n === next ? 'next' : '',
             title: `Shot ${n}: ${odds(lossesToChance(n))} chance of passing out`,
+            data: { key: `glass-${seatKey}-${n}`, val: n <= losses ? 'gone' : 'full', bump: 'tip' },
           },
           glassSprite(n <= losses ? 'empty' : 'full'),
         ),
@@ -278,15 +290,15 @@ function shots(losses: number): HTMLElement {
   );
 }
 
-function seatHead(name: string, losses: number, jammed: boolean, avatar?: number): HTMLElement {
+function seatHead(name: string, losses: number, jammed: boolean, seatKey: string, avatar?: number): HTMLElement {
   return h(
     'div',
     { class: 'seat-head' },
     avatar === undefined ? null : h('span', { class: 'avatar' }, avatarSprite(avatar)),
     h('h2', {}, name),
     h('p', { class: 'lossline' }, `${losses} ${losses === 1 ? 'loss' : 'losses'}`),
-    jammed ? h('span', { class: 'badge' }, 'Jammed') : null,
-    shots(losses),
+    jammed ? h('span', { class: 'badge', data: { key: `jam-${seatKey}`, enter: 'pop' } }, 'Jammed') : null,
+    shots(losses, seatKey),
   );
 }
 
@@ -313,7 +325,7 @@ function opponent(ctx: Ctx): HTMLElement {
   return h(
     'section',
     { class: ctx.three ? 'seat theirs three' : 'seat theirs' },
-    seatHead(ctx.oppName, o.losses, o.jammed, ctx.game.online?.opponent?.avatar),
+    seatHead(ctx.oppName, o.losses, o.jammed, 'opp', ctx.game.online?.opponent?.avatar),
     ctx.three
       ? h(
           'p',
@@ -332,11 +344,20 @@ function opponent(ctx: Ctx): HTMLElement {
   );
 }
 
+/** Counts up when a different match starts, so cards of the new one (whose ids start over) are dealt in, not mistaken for the old ones. */
+let matchEpoch = 0;
+let lastShape = { round: 0, losses: 0 };
+
 function cardEl(card: Card, selected: boolean, onclick: () => void, note?: string): HTMLElement {
   const def = CARD_DEFS[card.name];
   return h(
     'button',
-    { class: `card ${def.category}${selected ? ' sel' : ''}`, onclick },
+    {
+      class: `card ${def.category}${selected ? ' sel' : ''}`,
+      onclick,
+      // Dealt in, slides over when a neighbour leaves, lifts when picked, and fades up and away when it is played.
+      data: { key: `c${matchEpoch}-${card.id}`, enter: 'deal', group: 'cards', flip: '', val: selected ? 'sel' : '', bump: 'lift', exit: 'play' },
+    },
     h('span', { class: 'cat' }, CATEGORY_LABELS[def.category]),
     h('span', { class: 'art' }, categorySprite(def.category)),
     h('b', {}, card.name),
@@ -355,7 +376,7 @@ function totalLine(ctx: Ctx): HTMLElement {
     'p',
     { class: 'total', label: 'Your dice total' },
     h('span', {}, 'Your total'),
-    h('strong', {}, hiddenCount > 0 ? `${total} + ?` : String(total)),
+    h('strong', { data: { key: 'total', val: hiddenCount > 0 ? `${total}+?` : String(total), bump: 'bump' } }, hiddenCount > 0 ? `${total} + ?` : String(total)),
   );
 }
 
@@ -371,7 +392,7 @@ function mine(ctx: Ctx): HTMLElement {
   return h(
     'section',
     { class: 'seat mine' },
-    seatHead(ctx.myName, m.losses, m.jammed, ctx.game.online?.me.avatar),
+    seatHead(ctx.myName, m.losses, m.jammed, 'me', ctx.game.online?.me.avatar),
     ctx.three ? notesLine(m, true) : null,
     h('div', { class: ctx.three ? 'dice sr' : 'dice' }, ...m.dice.map((d, i) => slot(d, i, m, true))),
     totalLine(ctx),
@@ -691,7 +712,7 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
   parts.push(h('div', { class: 'btns' }, ...buttons));
   if (!sel.down && v.me.jammed) parts.push(h('p', { class: 'muted' }, 'You are jammed: you cannot play or set down cards this turn. Cards already face down still work.'));
   else if (!ctx.myTurn) parts.push(h('p', { class: 'muted' }, 'You can use cards on your turn.'));
-  return h('div', { class: 'panel card-panel' }, ...parts);
+  return h('div', { class: 'panel card-panel', data: { key: `panel-${card.id}`, enter: 'drop' } }, ...parts);
 }
 
 // ----------------------------------------------------------------- centre
@@ -815,7 +836,15 @@ function status(ctx: Ctx): HTMLElement {
       const el = game.lastShot ? shotElapsed(ctx.ui, game.lastShot, game.online?.room) : null;
       anim = el;
       body.push(
-        h('p', { class: 'big' }, v.winner === ctx.you ? 'You win the match.' : `${ctx.oppName} wins the match.`),
+        h(
+          'p',
+          {
+            class: 'big',
+            // The confetti (or the red flash) waits for the shot to finish, so it does not spoil it.
+            data: { key: `over-${v.winner === ctx.you ? 'win' : 'lose'}`, fx: v.winner === ctx.you ? 'win' : 'lose', delay: el === null ? 0 : Math.max(0, 3000 - el), enter: 'pop' },
+          },
+          v.winner === ctx.you ? 'You win the match.' : `${ctx.oppName} wins the match.`,
+        ),
         game.lastShot && !ctx.three ? shotReveal(game.lastShot, el) : null,
         afterShot(
           el,
@@ -853,7 +882,16 @@ function status(ctx: Ctx): HTMLElement {
   }
   // Only a status you can act on is docked to the bottom of a phone screen, so Pass and the answers are never out of reach.
   const dock = (v.phase === 'playing' && ctx.myTurn) || (v.phase === 'response' && v.respond !== null);
-  const box = h('div', { class: `status${alert ? ' alert' : ''}${dock ? ' dock' : ''}${v.phase === 'response' ? ' wide' : ''}` }, ...body);
+  // When what the box says changes (your turn, an answer is needed, the round is over) it moves a little to say so.
+  const says = `${v.phase}:${v.active}:${v.respond ? 1 : 0}:${v.roulette ? v.roulette.player : ''}`;
+  const box = h(
+    'div',
+    {
+      class: `status${alert ? ' alert' : ''}${dock ? ' dock' : ''}${v.phase === 'response' ? ' wide' : ''}`,
+      data: { key: 'status', val: says, bump: alert ? 'shake' : ctx.myTurn ? 'turn' : 'soft' },
+    },
+    ...body,
+  );
   // Lets a redraw in the middle of the shot animation carry on from where it was.
   if (anim !== null) box.style.setProperty('--el', `${anim}ms`);
   return box;
@@ -912,12 +950,12 @@ function afterShot(el: number | null, ...children: (HTMLElement | null)[]): HTML
  */
 function readyButton(ctx: Ctx, label: string, solo: () => void): HTMLElement {
   const online = ctx.game.online;
-  if (!online) return h('div', { class: 'btns' }, h('button', { class: 'primary', onclick: solo }, label));
+  if (!online) return h('div', { class: 'btns' }, h('button', { class: 'primary cta', onclick: solo }, label));
   const mineReady = online.ready[ctx.you];
   return h(
     'div',
     { class: 'btns' },
-    h('button', { class: 'primary', disabled: mineReady, onclick: online.sendReady }, mineReady ? `Waiting for ${ctx.oppName}…` : label),
+    h('button', { class: mineReady ? 'primary' : 'primary cta', disabled: mineReady, onclick: online.sendReady }, mineReady ? `Waiting for ${ctx.oppName}…` : label),
   );
 }
 
@@ -968,7 +1006,7 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
   const row = (name: string, p: PlayerId) =>
     h(
       'tr',
-      {},
+      { class: r.winner === p ? 'won' : '', data: { key: `result-${ctx.v.round}-${p}`, enter: 'rise', group: 'result' } },
       h('th', {}, name),
       h('td', {}, r.dice[p].join(' + ')),
       h('td', {}, r.scoredTotals[p]),
@@ -979,7 +1017,7 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
   const names = (cards: Card[]) => (cards.length > 0 ? cards.map((c) => c.name).join(', ') : 'none');
   return h(
     'div',
-    { class: 'status result' },
+    { class: 'status result', data: { key: `result-${ctx.v.round}`, enter: 'rise' } },
     h(
       'table',
       {},
@@ -995,7 +1033,12 @@ function centre(ctx: Ctx): HTMLElement {
   return h(
     'section',
     { class: ctx.three ? 'centre three' : 'centre' },
-    h('div', { class: ctx.three ? 'plate slim' : 'plate' }, h('span', {}, 'Closest wins'), h('strong', {}, ctx.v.target)),
+    h(
+      'div',
+      { class: ctx.three ? 'plate slim' : 'plate' },
+      h('span', {}, 'Closest wins'),
+      h('strong', { data: { key: 'target', val: ctx.v.target, bump: 'tumble' } }, ctx.v.target),
+    ),
     status(ctx),
     resultPanel(ctx),
   );
@@ -1016,14 +1059,16 @@ function feedLine(ctx: Ctx, e: FeedEntry, newest: boolean, fresh: boolean): HTML
   const mineEntry = e.player === ctx.you;
   const base = `entry ${mineEntry ? 'by-me' : 'by-them'}${newest ? ' newest' : ''}${fresh ? ' fresh' : ''}`;
   const who = h('span', { class: 'who' }, mineEntry ? ctx.myName : ctx.oppName);
-  const note = (text: string): HTMLElement => h('li', { class: base }, who, h('span', { class: 'what' }, text));
+  // Older entries glide down to make room when a new one arrives at the top.
+  const data = { key: `e${e.id}`, flip: '' };
+  const note = (text: string): HTMLElement => h('li', { class: base, data }, who, h('span', { class: 'what' }, text));
 
   switch (e.kind) {
     case 'card': {
       const def = CARD_DEFS[e.card!];
       return h(
         'li',
-        { class: `${base} ${def.category}`, title: `${e.card}: ${def.text}` },
+        { class: `${base} ${def.category}`, title: `${e.card}: ${def.text}`, data },
         who,
         h('b', { class: 'name' }, e.card),
         h('span', { class: 'cat' }, CATEGORY_LABELS[def.category]),
@@ -1031,7 +1076,7 @@ function feedLine(ctx: Ctx, e: FeedEntry, newest: boolean, fresh: boolean): HTML
       );
     }
     case 'faceDown':
-      return h('li', { class: base }, who, h('span', { class: 'what' }, h('span', { class: 'back' }), 'set a card face down'));
+      return h('li', { class: base, data }, who, h('span', { class: 'what' }, h('span', { class: 'back' }), 'set a card face down'));
     case 'pass':
       return note('passed');
     case 'reroll':
