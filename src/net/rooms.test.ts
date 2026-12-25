@@ -413,3 +413,108 @@ describe('the turn clock while someone is reconnecting', () => {
     expect(mover.sink.messages.length).toBeGreaterThan(0);
   });
 });
+
+describe('emotes', () => {
+  const say = (r: ReturnType<typeof twoPlayers>, who: 'a' | 'b', id: unknown) => r.rooms.emote(r.code, r[who].token, { id });
+  const seen = (s: ReturnType<typeof sink>) => lastState(s).emotes;
+
+  it('shows a gesture to both players, as their own seat', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    expect(say(r, 'a', 'finger')).toEqual({ ok: true });
+    expect(seen(r.sa)).toEqual([{ id: 'finger', n: 1 }, null]);
+    expect(seen(r.sb)).toEqual([{ id: 'finger', n: 1 }, null]);
+  });
+
+  it('keeps a held gesture up until its owner lowers it, and a timed one only for its length', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    say(r, 'a', 'finger');
+    say(r, 'b', 'wave');
+    vi.advanceTimersByTime(2700);
+    expect(seen(r.sa)[0]?.id).toBe('finger');
+    expect(seen(r.sa)[1]?.id).toBe('wave');
+    // A new connection while the wave is still on hears about it, and after it is over does not.
+    vi.advanceTimersByTime(200);
+    const late = sink();
+    r.rooms.attach(r.code, r.a.token, late);
+    expect(seen(late)).toEqual([{ id: 'finger', n: 1 }, null]);
+    say(r, 'a', null);
+    expect(seen(r.sb)).toEqual([null, null]);
+  });
+
+  it('gives every gesture a number of its own, even the same one twice', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    say(r, 'a', 'wave');
+    vi.advanceTimersByTime(600);
+    say(r, 'a', 'wave');
+    expect(seen(r.sb)[0]).toEqual({ id: 'wave', n: 2 });
+  });
+
+  it('refuses anything that is not on the list, and keeps what the client sent out of the state', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    for (const bad of ['', 'Finger', 'finger ', '__proto__', 'constructor', 'toString', 7, {}, ['finger'], undefined]) {
+      expect(say(r, 'a', bad).ok, String(bad)).toBe(false);
+    }
+    expect(r.rooms.emote(r.code, r.a.token, 'finger').ok).toBe(false);
+    expect(r.rooms.emote(r.code, r.a.token, null).ok).toBe(false);
+    r.rooms.emote(r.code, r.a.token, { id: 'wave', n: 999, label: '<img>', ms: 1e9 });
+    expect(seen(r.sb)[0]).toEqual({ id: 'wave', n: 1 });
+    expect(seen(r.sb)).toEqual([{ id: 'wave', n: 1 }, null]);
+  });
+
+  it('needs a real seat and an opponent', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    expect(r.rooms.emote(r.code, 'x'.repeat(32), { id: 'wave' }).ok).toBe(false);
+    expect(r.rooms.emote('ZZZZ', r.a.token, { id: 'wave' }).ok).toBe(false);
+    const rooms = new Rooms();
+    const a = rooms.create(alice);
+    if (!a.ok) throw new Error(a.error);
+    expect(rooms.emote(a.code, a.token, { id: 'wave' }).ok).toBe(false);
+  });
+
+  it('limits how fast and how often one player can start them, but never stops them lowering one', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    expect(say(r, 'a', 'finger').ok).toBe(true);
+    expect(say(r, 'a', 'thumbsUp').ok).toBe(false);
+    expect(say(r, 'a', null).ok).toBe(true);
+    let accepted = 1;
+    for (let i = 0; i < 20; i++) {
+      vi.advanceTimersByTime(600);
+      if (say(r, 'a', 'wave').ok) accepted++;
+    }
+    expect(accepted).toBeLessThanOrEqual(8);
+    expect(say(r, 'a', null).ok).toBe(true);
+    // The other player has a limit of their own.
+    expect(say(r, 'b', 'wave').ok).toBe(true);
+  });
+
+  it('lowers a gesture when its owner drops off, and clears them all for a new match', () => {
+    vi.useFakeTimers();
+    const rooms = new Rooms({ newMatch: () => new Match({ seed: 7 }) });
+    const a = rooms.create(alice);
+    if (!a.ok) throw new Error(a.error);
+    const b = rooms.join(a.code, bob);
+    if (!b.ok) throw new Error(b.error);
+    const sa = sink();
+    const sb = sink();
+    const stopA = rooms.attach(a.code, a.token, sa)!;
+    rooms.attach(b.code, b.token, sb);
+    rooms.emote(a.code, a.token, { id: 'finger' });
+    expect(lastState(sb).emotes[0]?.id).toBe('finger');
+    stopA();
+    expect(lastState(sb).emotes).toEqual([null, null]);
+  });
+
+  it('never goes into the match, so it cannot change a view', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    const before = JSON.stringify(lastState(r.sb).view);
+    say(r, 'a', 'laugh');
+    expect(JSON.stringify(lastState(r.sb).view)).toBe(before);
+  });
+});

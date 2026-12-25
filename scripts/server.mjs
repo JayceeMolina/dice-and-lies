@@ -307,6 +307,8 @@ async function api(req, res, url, address) {
       return json(res, 200, rooms.ticket(body.room, body.token));
     case '/api/act':
       return json(res, 200, rooms.act(body.room, body.token, body.action));
+    case '/api/emote':
+      return json(res, 200, rooms.emote(body.room, body.token, body.emote));
     case '/api/ready':
       return json(res, 200, rooms.ready(body.room, body.token));
     case '/api/leave':

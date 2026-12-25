@@ -1,6 +1,7 @@
 import { CATEGORIES } from '../engine/cards';
 import type { Action, CardParams, MatchView, PlayerId } from '../engine/types';
 import type { FeedEntry, Shot } from '../ui/text';
+import type { EmoteSlot } from './emotes';
 
 /**
  * What the browser and the server say to each other. Nothing here contains a secret: a player only
@@ -46,6 +47,8 @@ export interface ServerState {
   peers: [PeerInfo, PeerInfo];
   /** Who has pressed "ready" for the next round (or rematch), by seat. */
   ready: [boolean, boolean];
+  /** The gesture each seat is making right now, if any. Only for show: nothing in the match depends on it. */
+  emotes: [EmoteSlot | null, EmoteSlot | null];
 }
 
 export type ServerMessage =

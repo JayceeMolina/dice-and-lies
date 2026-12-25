@@ -1,9 +1,11 @@
 import { Bot } from '../bot/bot';
+import { BOT_EMOTE_GAP_MS, answerEmote, holdFor, reactToRound, type BotEmote } from '../bot/emote';
 import { TURN_TIME_MS } from '../engine/config';
 import { Match } from '../engine/match';
 import { Rng } from '../engine/rng';
 import { MatchTimer } from '../engine/timers';
 import type { Action, GameEvent, MatchView, PlayerId, Result } from '../engine/types';
+import { isHeld, type EmoteId, type EmoteSlot } from '../net/emotes';
 import { FeedTracker } from '../net/feed';
 import type { PeerInfo } from '../net/protocol';
 import { shotNotice, type FeedEntry, type Shot } from './text';
@@ -51,6 +53,15 @@ export interface GameApi {
   /** Send one of your actions. The caller redraws afterwards. */
   act(action: Action): Result;
   newMatch(): void;
+  /** The gesture each seat is making right now, by seat. Only for show. */
+  readonly emotes: [EmoteSlot | null, EmoteSlot | null];
+  /** Make a gesture, or lower the one you are holding with `null`. */
+  emote(id: EmoteId | null): void;
+  /**
+   * The screen is done showing a gesture: it ran its time, was lowered, or was put down because the hands were needed
+   * for the game. Gestures held up are lowered for good when it was yours.
+   */
+  emoteEnded(seat: PlayerId, n: number): void;
 }
 
 const BOT_MOVE_MS = 1000;
@@ -73,6 +84,11 @@ export class Game implements GameApi {
   private bot!: Bot;
   private clock: MatchTimer | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  readonly emotes: [EmoteSlot | null, EmoteSlot | null] = [null, null];
+  private emoteCount = 0;
+  private botNiceties!: Rng;
+  private botEmoteAt = 0;
+  private emoteTimers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(private readonly onChange: () => void) {
     this.newMatch();
@@ -98,6 +114,45 @@ export class Game implements GameApi {
   stop(): void {
     clearTimeout(this.timer);
     this.clock?.stop();
+    for (const t of this.emoteTimers) clearTimeout(t);
+    this.emoteTimers.clear();
+  }
+
+  emote(id: EmoteId | null): void {
+    this.setEmote(YOU, id);
+    const reply = id === null ? null : answerEmote(id, this.botNiceties);
+    if (reply) this.botEmote(reply);
+  }
+
+  emoteEnded(seat: PlayerId, n: number): void {
+    if (this.emotes[seat]?.n !== n) return;
+    this.emotes[seat] = null;
+    this.onChange();
+  }
+
+  private setEmote(seat: PlayerId, id: EmoteId | null): void {
+    this.emotes[seat] = id === null ? null : { id, n: ++this.emoteCount };
+    this.onChange();
+  }
+
+  /** The bot makes a gesture a little later, if it has not made one lately, and lowers a held one after a few seconds. */
+  private botEmote(plan: BotEmote): void {
+    const timer = setTimeout(() => {
+      this.emoteTimers.delete(timer);
+      const now = Date.now();
+      if (now - this.botEmoteAt < BOT_EMOTE_GAP_MS) return;
+      this.botEmoteAt = now;
+      this.setEmote(BOT, plan.id);
+      const n = this.emotes[BOT]?.n;
+      if (isHeld(plan.id) && n !== undefined) {
+        const lower = setTimeout(() => {
+          this.emoteTimers.delete(lower);
+          if (this.emotes[BOT]?.n === n) this.setEmote(BOT, null);
+        }, holdFor(this.botNiceties));
+        this.emoteTimers.add(lower);
+      }
+    }, plan.afterMs);
+    this.emoteTimers.add(timer);
   }
 
   /** Milliseconds left on the turn clock, or null when no clock runs. */
@@ -110,6 +165,9 @@ export class Game implements GameApi {
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     this.match = new Match({ seed });
     this.bot = new Bot(BOT, new Rng(seed ^ 0x9e3779b9));
+    this.botNiceties = new Rng(seed ^ 0x51ed270b);
+    this.emotes[YOU] = null;
+    this.emotes[BOT] = null;
     this.clock = new MatchTimer(this.match, (result) => this.onClockTimeout(result));
     const s = this.match.state;
     this.error = '';
@@ -132,6 +190,13 @@ export class Game implements GameApi {
 
   private absorb(events: GameEvent[]): void {
     this.tracker.absorb(events, this.match.state.round);
+    for (const e of events) {
+      if (e.type !== 'roundEnded') continue;
+      const { winner, loser } = e.result;
+      const botWon = winner === null || loser === null ? null : winner === BOT;
+      const reaction = reactToRound(botWon, this.botNiceties);
+      if (reaction) this.botEmote(reaction);
+    }
   }
 
   /** The turn clock ran out: the engine already passed the turn (or let the attack through). */

@@ -44,6 +44,7 @@ The table is a small bar, seen from your stool. Wood panelling, a back-bar of bo
 - **Face-down cards** fly from your hand to the table, and flip over when they are used.
 - **Played cards** rise up and show their picture, then settle on the pile in the near left corner, next to the target chip. A short note says who played what.
 - **Drink Roulette** is each player's tolerance: six glasses, **all the same drink**, standing in a column down the edge of the table at each player's right hand (the right of the picture for you, the left of the picture for your opponent), so they stay out of the way of the dice and your hands. The first shot is the glass furthest from its drinker, and the column works towards their corner. After a loss the hand takes the next glass, drinks it and puts it down on its side, with its top pointing at the middle of the table. If it was one too many, you see your eyes close and the camera sink, or your opponent's cut-out topple backwards.
+- **Emotes.** Press **E** (or the Emote button) for a wheel of ten: a raised finger, thumbs up and down, "come on", a wave, a clap, a laugh and more. Your own 3D hands act them out, and the opponent's cut-out acts out the rest. A finger or a thumb stays up until you lower it; and if the game needs your hands (a throw, a card, a drink) the hand emotes wait. Cosmetic only.
 - **Dice** can be clicked right on the table when a card asks you to choose one. The buttons below still work, and so does the keyboard.
 
 It is a picture of the same game: it is drawn only from what the page already shows you, so hidden dice stay as "?" and it never decides anything. The **3D table** button in the header turns it off. The flat table, which has everything the 3D one shows, appears instead if your browser cannot do 3D or you turn it off, and it is also what a screen reader reads. At the end of a round the table turns over the other side's hidden dice and face-down cards (the result panel lists the same things), then the winner's dice hop and the loser's flinch. Dice land with a small thump, and picked dice rise smoothly. The page around it moves too: cards are dealt into your hand and slide together when one leaves, the target number spins to its new value, the glass you drink tips over, the result rows arrive one by one, and a match win throws confetti. With "reduce motion" set in your system, all of it is switched off: the table and the page show each result without the movement.
@@ -117,11 +118,13 @@ src/engine/
   timers.test.ts tests for the clock
 src/bot/
   bot.ts        the computer opponent; it only sees a MatchView, like a human
+  emote.ts      how the bot answers an emote and reacts to a round (cosmetic, tested)
   bot.test.ts   plays 60 bot-vs-bot matches and fails on any illegal move
 src/net/
   protocol.ts   what the browser and server send each other, plus the cleaners for every incoming field
   rooms.ts      rooms, seats, tokens, the server-side clock and the shot and next-round flow
   feed.ts       turns engine events into the public feed and the latest shot
+  emotes.ts     the ten emotes: names, moods, hold or timed, and the cleaner for an incoming one (tested)
   limits.ts     simple per-address rate limiter
   clientip.ts   who a request is from behind a host's proxy, for the limits only (tested)
   *.test.ts     tests for all of the above (privacy, spoofing, limits, timers)
@@ -129,7 +132,8 @@ src/table3d/
   layout.ts     the table as plain numbers: where things sit, how dice, hands, cards and glasses move (tested)
   scene.ts      the three.js scene: cloth, rim, dice, chip, cards, glasses, cut-out, camera (loaded only when needed)
   bar.ts        the bar room: panelling, bottles, neon sign, lamps, candle, dust
-  hands.ts      the two blocky hands and their arms
+  hands.ts      the two blocky hands and their arms (each finger and the thumb can bend on its own)
+  emotes.ts     the hand and body poses of every emote as plain functions of time (tested)
   textures.ts   every texture, drawn on a canvas in code
   stage.ts      puts the canvas on the page, loads the scene late, falls back to the flat table
 src/audio/
@@ -148,6 +152,8 @@ src/ui/
   view.ts       draws the table, cards, dice, the Drink Roulette tray and its animation
   motion.ts     the page's movement: deals, slides, counters, confetti. The page is rebuilt on every redraw, so it remembers what was there and plays only what is new
   sprites.ts    all pixel art, drawn as letter grids (glasses, card icons, player pictures)
+  emoteSprites.ts  the ten emote icons, drawn as letter grids
+  emotes.ts     the Emote button and wheel, the E key, and the spoken line for a screen reader
   text.ts       the Drink Roulette result line, the odds wording, what "On the table" may show and how a call is worded
   guide.ts      the Guide panel docked on the right (how drawing works, plus every card with its copies), built from the engine's card list
   cardInputs.ts which choices each card needs (die, target, value, ...)

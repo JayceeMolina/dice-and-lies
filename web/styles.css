@@ -213,6 +213,41 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .felt.three .seat.theirs { background: #34204c; }
 .tally { margin: .1rem 0 0; color: var(--muted); font-size: .92rem; }
 
+/* Emotes: the speech bubbles over the table, the button that opens the wheel, and the wheel. Mood colours: taunts red, kind ones green, the rest amber. */
+.bubbles { position: absolute; inset: 0; pointer-events: none; }
+.bubble { position: absolute; padding: .25rem .9rem .3rem; font: 700 1.5rem/1 var(--pixel); color: var(--ink); background: var(--cream); border: 3px solid var(--ink); border-radius: 12px; box-shadow: 0 4px 0 rgba(0, 0, 0, .4); white-space: nowrap; }
+.bubble::after { content: ""; position: absolute; left: 1.1rem; bottom: -.7rem; width: .9rem; height: .9rem; background: var(--cream); border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); transform: skewX(-30deg) rotate(45deg) scale(.7); transform-origin: top left; }
+.bubble.opp { left: 56%; top: 6%; }
+.bubble.me { left: 4%; bottom: 7%; }
+.bubble.taunt { background: #ffd1da; } .bubble.friendly { background: #d2fff3; } .bubble.neutral { background: #ffe9bd; }
+
+.emote-dock { --mood: var(--amber); }
+.emote-dock[hidden], .emote-wheel[hidden] { display: none; }
+button.emote-fab { position: fixed; z-index: 20; left: max(.8rem, env(safe-area-inset-left)); bottom: max(.8rem, env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: .45rem; min-height: 2.9rem; padding: .2rem .9rem .2rem .55rem; background: var(--panel); border-color: var(--edge); }
+.emote-fab .emote-sprite { width: 1.7rem; flex: none; }
+button.emote-fab.holding { background: var(--cranberry); border-color: var(--ink); color: #fff; }
+@media (max-width: 700px) { button.emote-fab { bottom: calc(max(.8rem, env(safe-area-inset-bottom)) + 6.2rem); } button.emote-fab span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } button.emote-fab { padding: .2rem .55rem; } }
+@media (max-width: 900px) and (orientation: landscape) and (max-height: 520px) { button.emote-fab { bottom: max(.5rem, env(safe-area-inset-bottom)); } }
+
+.emote-wheel { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; padding: .5rem; background: rgba(12, 6, 20, .78); overflow-y: auto; }
+.emote-panel { --r: 10.4rem; --b: 4.9rem; display: grid; justify-items: center; gap: .5rem; }
+.emote-ring { position: relative; width: calc(var(--r) * 2 + var(--b)); height: calc(var(--r) * 2 + var(--b)); }
+/* Items sit on a ring using left/top (sin and cos), not transform: the base button rule owns transform on hover and press. */
+button.emote-item { --c: var(--amber); --a: calc(var(--i) * 36deg); position: absolute; left: calc(50% + var(--r) * sin(var(--a))); top: calc(50% - var(--r) * cos(var(--a))); width: var(--b); height: var(--b); margin: calc(var(--b) / -2); padding: .2rem .1rem; display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; gap: .05rem; line-height: 1; font-size: .92rem; background: var(--panel); border-color: var(--c); border-radius: 14px; box-shadow: 0 3px 0 var(--ink); }
+button.emote-item:hover:not(:disabled) { scale: 1.07; background: var(--panel-hi); box-shadow: 0 4px 0 var(--ink); }
+button.emote-item:active:not(:disabled) { scale: .96; }
+button.emote-item.taunt { --c: var(--cranberry); } button.emote-item.friendly { --c: var(--mint); }
+.emote-item .sprite { width: 2.5rem; }
+button.emote-item.busy { opacity: .45; filter: grayscale(.6); }
+.emote-hub { position: absolute; left: 50%; top: 50%; width: calc(var(--r) * 1.28); transform: translate(-50%, -50%); text-align: center; display: grid; gap: .25rem; }
+.emote-hub strong { font: 700 1.5rem/1 var(--pixel); color: var(--amber); }
+.emote-hub span { font-size: .95rem; color: var(--muted); line-height: 1.3; }
+.emote-note { min-height: 1.4rem; margin: 0; max-width: 24rem; text-align: center; color: var(--amber); font-size: .98rem; }
+.emote-foot { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
+@media (max-width: 700px) { .emote-panel { --r: 8.6rem; --b: 4.2rem; } button.emote-item { font-size: .78rem; } .emote-item .sprite { width: 2rem; } .emote-hub strong { font-size: 1.25rem; } .emote-hub span { font-size: .82rem; } }
+@media (max-height: 520px) { .emote-panel { --r: 7.2rem; --b: 3.5rem; gap: .2rem; } .emote-item .sprite { width: 1.6rem; } button.emote-item { font-size: .7rem; } .emote-hub span { display: none; } .emote-note { min-height: 0; } }
+@media (prefers-reduced-motion: no-preference) { .emote-wheel:not([hidden]) .emote-panel { animation: wheelin .16s ease-out; } @keyframes wheelin { from { opacity: 0; transform: scale(.92); } } }
+
 /* Your Read, Double Agent and Fortune this round. A dashed edge means still waiting. The words say the result, so colour is not the only sign. */
 .calls { text-align: left; list-style: none; display: grid; gap: .35rem; margin: .1rem 0 .8rem; padding: 0; }
 .call { --c: var(--edge); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6rem; padding: .2rem .65rem .25rem; background: rgba(22, 13, 31, .45); border: 2px solid var(--c); border-left-width: 8px; border-radius: 6px; }

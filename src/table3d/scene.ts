@@ -10,8 +10,10 @@
  */
 import * as THREE from 'three';
 import type { CardCategory, CardName } from '../engine/types';
+import { EMOTES, type EmoteId, type EmoteSlot } from '../net/emotes';
 import { avatarColors } from '../ui/sprites';
 import { buildBar } from './bar';
+import { bodyMove, emoteFrame, lowerAt, type EmoteRun } from './emotes';
 import { createHand, type HandRig } from './hands';
 import {
   CAMERA,
@@ -55,6 +57,8 @@ import {
   landsAt,
   makeFlip,
   makeToss,
+  mixPose,
+  seatPose,
   marksMask,
   pileSpot,
   placePose,
@@ -121,12 +125,16 @@ export interface TableInput {
   labels: TableLabels;
   events: TableEvents;
   pickers: Pickers;
+  /** The gesture each side is making. A side that is hidden (muted) is null. */
+  emotes: Record<'me' | 'opp', EmoteSlot | null>;
 }
 
 export interface TableScene {
   update(input: TableInput): void;
   /** The place on the page a card was clicked, so it can fly from there when it is played. */
   noteCardOrigin(card: CardName, clientX: number, clientY: number): void;
+  /** True when neither of your hands is busy with the game (throwing dice, carrying a card, lifting a glass). */
+  handsFree(): boolean;
   resize(): void;
   dispose(): void;
 }
@@ -138,6 +146,10 @@ export interface TableOptions {
   onLost: () => void;
   /** A short caption for a card that was just played. It is only for show, the feed says the same in words. */
   onToast: (text: string, category: CardCategory, side: 'me' | 'opp') => void;
+  /** A body gesture shows its words in a bubble over the player who made it. */
+  onBubble: (side: 'me' | 'opp', id: EmoteId, ms: number) => void;
+  /** A gesture is no longer being shown: it ran its time, was lowered, or the game needed the hands. */
+  onEmoteEnd: (side: 'me' | 'opp', n: number) => void;
 }
 
 /** Roughly how many page pixels one pixel of the 3D picture covers, so it matches the pixel art. */
@@ -227,13 +239,6 @@ interface Tween {
   done?: () => void;
 }
 
-const lerpPose = (a: HandPose, b: HandPose, u: number): HandPose => ({
-  pos: [a.pos[0] + (b.pos[0] - a.pos[0]) * u, a.pos[1] + (b.pos[1] - a.pos[1]) * u, a.pos[2] + (b.pos[2] - a.pos[2]) * u],
-  yaw: a.yaw + (b.yaw - a.yaw) * u,
-  pitch: a.pitch + (b.pitch - a.pitch) * u,
-  curl: a.curl + (b.curl - a.curl) * u,
-  roll: (a.roll ?? 0) + ((b.roll ?? 0) - (a.roll ?? 0)) * u,
-});
 
 export async function createTable(host: HTMLCanvasElement, options: TableOptions): Promise<TableScene | null> {
   // Ask for the pixel font now, so the sign and the target number do not come out in a plain font.
@@ -531,6 +536,98 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     }
   }
 
+  // ---- gestures: the hands or the whole body saying something to the other player
+  interface Gesture {
+    /** The hand gesture being shown, if it is one. */
+    run: EmoteRun | null;
+    /** The number of the gesture last handed to us, so one is only started once. */
+    seen: number | null;
+    /** A body gesture of the cut-out. */
+    body: { id: EmoteId; n: number; start: number; ms: number } | null;
+    timer: ReturnType<typeof setTimeout> | undefined;
+  }
+  const gestures: Record<Side, Gesture> = {
+    me: { run: null, seen: null, body: null, timer: undefined },
+    opp: { run: null, seen: null, body: null, timer: undefined },
+  };
+  const motion = () => !options.reducedMotion;
+  /** True while the cut-out is off its usual spot because of a body gesture, so it is put back afterwards. */
+  let bodyMoved = false;
+
+  function handsFree(side: Side): boolean {
+    return !hands[side].main.track && !hands[side].off.track;
+  }
+
+  /** The gesture is no longer shown. Tells the page, which lowers it for good if it was yours and held up. */
+  function endGesture(side: Side, n: number) {
+    const g = gestures[side];
+    clearTimeout(g.timer);
+    g.timer = undefined;
+    options.onEmoteEnd(side, n);
+  }
+
+  /** Lowers a hand gesture, or ends a body one. The hand takes a moment to come down. */
+  function lowerGesture(side: Side, n: number) {
+    const g = gestures[side];
+    if (g.run && g.run.n === n && g.run.stop === null) {
+      g.run = { ...g.run, stop: now() };
+      schedule();
+    } else if (g.body && g.body.n === n) {
+      g.body = null;
+      endGesture(side, n);
+      schedule();
+    }
+  }
+
+  function startGesture(side: Side, slot: EmoteSlot) {
+    const g = gestures[side];
+    const def = EMOTES[slot.id];
+    if (def.hands.length > 0) {
+      // The game has the hands first. A gesture that cannot start because they are busy is simply not made.
+      if (!handsFree(side)) {
+        options.onEmoteEnd(side, slot.n);
+        return;
+      }
+      // Starts from wherever the hand is, so one gesture can turn into another without the hand dropping first.
+      const from = { main: seatPose(side, hands[side].main.cur), off: seatPose(side, hands[side].off.cur) };
+      const run: EmoteRun = { id: slot.id, n: slot.n, start: now(), stop: null, from, side };
+      g.run = run;
+      const at = lowerAt(run);
+      if (at !== null) g.timer = setTimeout(() => lowerGesture(side, slot.n), Math.max(0, at - now()));
+    } else {
+      g.body = { id: slot.id, n: slot.n, start: now(), ms: def.ms };
+      g.timer = setTimeout(() => lowerGesture(side, slot.n), def.ms);
+      options.onBubble(side, slot.id, def.ms);
+    }
+    schedule();
+  }
+
+  /** Follows what the page says each side is doing. A new number means a new gesture. */
+  function syncGestures(emotes: Record<Side, EmoteSlot | null>) {
+    for (const side of SIDES) {
+      const g = gestures[side];
+      const slot = emotes[side];
+      if ((slot?.n ?? null) === g.seen) continue;
+      g.seen = slot?.n ?? null;
+      // Whatever was going on comes down first. A hand gesture that is replaced goes straight into the next one.
+      if (g.run && g.run.stop === null && slot === null) lowerGesture(side, g.run.n);
+      if (g.body) {
+        const old = g.body.n;
+        g.body = null;
+        endGesture(side, old);
+      }
+      if (slot) {
+        if (g.run) {
+          clearTimeout(g.timer);
+          const old = g.run.n;
+          g.run = null;
+          if (old !== slot.n) options.onEmoteEnd(side, old);
+        }
+        startGesture(side, slot);
+      }
+    }
+  }
+
   // ---- passing out, seen from your own eyes: the edges go dark and the lids close
   const lidMat = keep(new THREE.MeshBasicMaterial({ map: keep(texture(lidCanvas())), transparent: true, depthTest: false, depthWrite: false }));
   const vignetteMat = keep(new THREE.MeshBasicMaterial({ map: keep(texture(vignetteCanvas())), transparent: true, depthTest: false, depthWrite: false, opacity: 0 }));
@@ -573,6 +670,13 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
 
   function runHand(ctl: HandCtl, dur: number, fn: (ms: number) => HandPose, delay = 0) {
     if (options.reducedMotion) return;
+    // The game comes before any gesture: a hand that is needed puts its gesture down at once.
+    const g = gestures[ctl.side];
+    if (g.run) {
+      const n = g.run.n;
+      g.run = null;
+      endGesture(ctl.side, n);
+    }
     ctl.track = { start: now() + delay, dur, fn, from: ctl.cur };
     schedule();
   }
@@ -913,17 +1017,24 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     }
 
     // hands
+    const gestureOver: Record<Side, boolean> = { me: false, opp: false };
     for (const side of SIDES) {
       for (const kind of ['main', 'off'] as const) {
         const ctl = hands[side][kind];
         let pose: HandPose;
+        const gesture = gestures[side].run;
+        const shown = gesture && !ctl.track ? emoteFrame(gesture, kind, t, motion()) : null;
         if (ctl.track) {
           const ms = t - ctl.track.start;
           const run = Math.min(Math.max(ms, 0), ctl.track.dur);
           const target = ctl.track.fn(run);
-          pose = ms < 0 ? ctl.track.from : lerpPose(ctl.track.from, target, Math.min(1, Math.max(0, ms / 170)));
+          pose = ms < 0 ? ctl.track.from : mixPose(ctl.track.from, target, Math.min(1, Math.max(0, ms / 170)));
           busy = true;
           if (ms >= ctl.track.dur) ctl.track = null;
+        } else if (gesture && shown) {
+          pose = seatPose(side, shown.pose);
+          busy = true;
+          if (shown.over) gestureOver[side] = true;
         } else {
           const s = ambient ? t / 1000 : 0;
           const k = (side === 'me' ? 0 : 2) + (kind === 'main' ? 0 : 1);
@@ -936,6 +1047,15 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
         }
         ctl.cur = pose;
         ctl.rig.apply(pose, shoulderOf(side, kind));
+      }
+    }
+
+    for (const side of SIDES) {
+      const g = gestures[side];
+      if (gestureOver[side] && g.run) {
+        const n = g.run.n;
+        g.run = null;
+        endGesture(side, n);
       }
     }
 
@@ -959,6 +1079,23 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       const s = t / 1000;
       standeeGroup.scale.y = 1 + Math.sin(s * 1.6) * 0.008;
       if (!ko || ko.side !== 'opp') standeeGroup.rotation.z = Math.sin(s * 0.6) * 0.008 + standeeLean;
+    }
+
+    // a body gesture: the cut-out hops, sways, trembles or bows. The player's own body is out of the picture.
+    const bodyGesture = gestures.opp.body;
+    const falling = ko !== null && ko.side === 'opp';
+    if (bodyGesture && ambient && !falling) {
+      const m = bodyMove(bodyGesture.id, t - bodyGesture.start, bodyGesture.ms);
+      standeeGroup.position.y = STANDEE_Y + m.hop;
+      standeeGroup.rotation.z += m.tilt;
+      standeeGroup.rotation.y = m.shake * 2.2;
+      standeeGroup.rotation.x = m.bow;
+      bodyMoved = true;
+    } else if (bodyMoved && !falling) {
+      standeeGroup.position.y = STANDEE_Y;
+      standeeGroup.rotation.y = 0;
+      standeeGroup.rotation.x = 0;
+      bodyMoved = false;
     }
 
     // the chip drops in with a small overshoot
@@ -1303,6 +1440,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       chipThumped = chipPop < 0;
     }
 
+    syncGestures(input.emotes);
+
     pickers = input.pickers;
     lastRound = snap.round;
     lastSnap = snap;
@@ -1513,6 +1652,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     noteCardOrigin(card, x, y) {
       origin = { card, x, y, t: now() };
     },
+    handsFree: () => handsFree('me'),
     resize,
     dispose() {
       disposed = true;

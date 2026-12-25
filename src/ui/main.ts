@@ -1,5 +1,6 @@
 import { Game } from './game';
 import type { GameApi } from './game';
+import { emoteKey, emotesAreOpen, closeEmotes, syncEmotes } from './emotes';
 import { guideIsOpen, mountGuide, toggleGuide } from './guide';
 import { LOW_TIME_BUZZ, buzz, keepAwake } from './device';
 import { createRoom, forgetGame, inviteFromAddress, inviteLink, joinRoom, lastGame, loadSession, saveSession, serverInfo, stillOpen, type ServerInfo, type Session } from './api';
@@ -80,6 +81,8 @@ const draw = (): void => {
     render(target, mode.game, ui, draw);
   }
   keepFocus();
+  const playing = mode.kind === 'bot' ? mode.game : mode.kind === 'online' && !mode.game.waiting ? mode.game : null;
+  syncEmotes(playing, draw);
   tick();
   syncTitle();
   const now = mode.kind === 'lobby' ? 'lobby' : mode.kind === 'online' && mode.game.waiting ? 'waiting' : 'game';
@@ -195,6 +198,10 @@ installSound();
 whenTable3dChanges(draw);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (emotesAreOpen()) {
+      closeEmotes();
+      return;
+    }
     // The nearest thing first: an open card or reroll panel, then the guide.
     const close = document.querySelector<HTMLButtonElement>('.seat.mine .panel .btns .ghost');
     if (close) close.click();
@@ -212,6 +219,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'g' || e.key === 'G') {
     toggleGuide();
     draw();
+  } else if (e.key === 'e' || e.key === 'E') {
+    emoteKey();
   }
 });
 window.setInterval(tick, 100);

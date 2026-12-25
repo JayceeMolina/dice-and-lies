@@ -5,6 +5,7 @@
  * here and is moved into each new page rather than rebuilt.
  */
 import type { CardCategory, CardName, MatchView, PlayerId } from '../engine/types';
+import { bubbleOf, EMOTES, type EmoteId, type EmoteSlot } from '../net/emotes';
 import type { FeedEntry, Shot } from '../ui/text';
 import { reducedMotion } from '../ui/motion';
 import { eventsOf, snapshotOf } from './layout';
@@ -17,6 +18,7 @@ type State = 'idle' | 'loading' | 'ready' | 'failed';
 let state: State = 'idle';
 let element: HTMLElement | null = null;
 let toasts: HTMLElement | null = null;
+let bubbles: HTMLElement | null = null;
 let scene: TableScene | null = null;
 let observer: ResizeObserver | null = null;
 let onChange: (() => void) | null = null;
@@ -59,6 +61,7 @@ export function releaseStage(): void {
   element?.remove();
   element = null;
   toasts = null;
+  bubbles = null;
   if (state !== 'failed') state = 'idle';
 }
 
@@ -70,6 +73,7 @@ function fail(): void {
   element?.remove();
   element = null;
   toasts = null;
+  bubbles = null;
   state = 'failed';
   onChange?.();
 }
@@ -119,6 +123,59 @@ function show(text: string, classes: string, side: 'me' | 'opp', ms: number): vo
   );
 }
 
+// ---- gestures
+
+let emoteEnded: ((side: 'me' | 'opp', n: number) => void) | null = null;
+let hideTheirs = false;
+
+/** Called when a gesture is no longer being shown on the table: it ran its time, was lowered, or the game needed the hands. */
+export function whenEmoteEnds(callback: (side: 'me' | 'opp', n: number) => void): void {
+  emoteEnded = callback;
+}
+
+/** Hides the other player's gestures, for someone who would rather not see them. Their own are always shown. */
+export function hideTheirEmotes(hide: boolean): void {
+  hideTheirs = hide;
+}
+
+/** True once the 3D table is up, which is where gestures are shown. */
+export function stageReady(): boolean {
+  return state === 'ready' && scene !== null;
+}
+
+/** True when neither of your hands is busy with the game, so a gesture with the hands can be made. */
+export function handsFree(): boolean {
+  return scene?.handsFree() ?? false;
+}
+
+/** The words of a body gesture, in a bubble by the player who made it. They last as long as the gesture does. */
+function bubble(side: 'me' | 'opp', id: EmoteId, ms: number): void {
+  const text = bubbleOf(id);
+  if (!bubbles || !text) return;
+  // One bubble a side: a new one replaces the old.
+  for (const old of Array.from(bubbles.querySelectorAll(`.bubble.${side}`))) old.remove();
+  const b = document.createElement('div');
+  b.className = `bubble ${side} ${EMOTES[id].mood}`;
+  b.textContent = text;
+  bubbles.append(b);
+  if (reducedMotion() || typeof b.animate !== 'function') {
+    window.setTimeout(() => b.remove(), ms);
+    return;
+  }
+  const grow = Math.min(0.2, 260 / ms);
+  const shrink = Math.min(0.2, 300 / ms);
+  b.animate(
+    [
+      { opacity: 0, transform: 'translateY(.8rem) scale(.6)' },
+      { opacity: 1, transform: 'translateY(-.15rem) scale(1.12)', offset: grow * 0.7 },
+      { opacity: 1, transform: 'none', offset: grow },
+      { opacity: 1, transform: 'none', offset: 1 - shrink },
+      { opacity: 0, transform: 'translateY(-.6rem) scale(.9)' },
+    ],
+    { duration: ms, easing: 'ease-out', fill: 'both' },
+  ).onfinish = () => b.remove();
+}
+
 async function load(): Promise<void> {
   state = 'loading';
   const el = document.createElement('div');
@@ -127,15 +184,21 @@ async function load(): Promise<void> {
   const canvas = document.createElement('canvas');
   const box = document.createElement('div');
   box.className = 'toasts';
-  el.append(canvas, box);
+  const talk = document.createElement('div');
+  talk.className = 'bubbles';
+  el.append(canvas, box, talk);
   element = el;
   toasts = box;
+  bubbles = talk;
   try {
     const { createTable } = await import('./scene');
     const made = await createTable(canvas, {
       reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       onLost: fail,
       onToast: toast,
+      onBubble: bubble,
+      // Told after the current redraw, never in the middle of one, because the page redraws when it hears this.
+      onEmoteEnd: (side, n) => queueMicrotask(() => emoteEnded?.(side, n)),
     });
     if (element !== el) {
       // Released while loading.
@@ -163,6 +226,8 @@ export interface StageInput {
   /** Milliseconds since the shot began, or null once it is over. */
   shotElapsed: number | null;
   pickers: Pickers;
+  /** The gesture each seat is making, by seat. */
+  emotes: [EmoteSlot | null, EmoteSlot | null];
 }
 
 /**
@@ -181,6 +246,7 @@ export function stageFor(input: StageInput): HTMLElement | null {
     labels: input.labels,
     events: eventsOf(input.feed, input.you, input.shot, input.shotElapsed),
     pickers: input.pickers,
+    emotes: { me: input.emotes[input.you], opp: hideTheirs ? null : input.emotes[input.you === 0 ? 1 : 0] },
   });
   return element;
 }

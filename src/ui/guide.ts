@@ -38,7 +38,7 @@ const BASICS: Array<[string, string]> = [
   ],
   [
     'Shortcuts',
-    'On a keyboard: 1 to 9 pick a card from your hand, G opens or closes this guide, and Escape closes a panel. Playing and passing always take a click or a tap. On a phone, the card strip scrolls sideways, and the Pass button asks for a second tap.',
+    'On a keyboard: 1 to 9 pick a card from your hand, G opens or closes this guide, E opens the emote wheel (or lowers an emote you are holding), and Escape closes a panel. Playing and passing always take a click or a tap. On a phone, the card strip scrolls sideways, and the Pass button asks for a second tap.',
   ],
 ];
 

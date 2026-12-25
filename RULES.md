@@ -115,6 +115,19 @@ Read, Double Agent and Fortune are calls, and the game tells you how each one we
 
 Each call is listed in your seat, waiting or settled, and when one settles a caption appears on the table and a short sound plays, for you only. Your opponent never sees your calls during the round. The only public trace is the existing "draw" entry when a Double Agent hits. When the round is scored, the result panel lists every call from both players and how it went.
 
+## Emotes
+
+Emotes are a way to talk at the table without words. They are **cosmetic only**: they never change the match, the clock, the cards or anything that is hidden, and the engine does not know they exist.
+
+- **Choose from the wheel.** The **Emote** button at the bottom left of the screen (or the **E** key) opens a wheel of ten: Finger, Thumbs down and Come on (taunts), Laugh and Bored (taunts), Nervous (neutral), and GG, Clap, Wave and Thumbs up (friendly). Pick one with a click or tap, or with the arrow keys and Enter. **Esc** closes the wheel.
+- **Hand emotes** (Finger, Thumbs down, Come on, Clap, Wave, Thumbs up) are shown by your own 3D hands, and your opponent sees the same on theirs. **Body emotes** (Laugh, Bored, Nervous, GG) show a speech bubble and make the sender's cut-out hop, slump, shake or bow on the other player's screen. They need no hands.
+- **Held or timed.** Finger, Thumbs down, Come on and Thumbs up **stay up until you lower them**: press the button (it now says **Lower**) or **E** again. Clap, Wave and the body emotes play for a couple of seconds and end by themselves.
+- **The game has the hands first.** While your hands are busy with the game (a throw, a card, a drink, a reveal) the hand emotes in the wheel are dimmed and cannot be started, and a hand emote that is up is put down the moment the game needs your hands. Body emotes can be used at any time.
+- **Not spammable.** One emote every half second, and at most 8 every 20 seconds. Lowering one is never limited. In an online game the server enforces this, so a modified page cannot get round it.
+- **Hide their emotes.** A switch in the wheel stops you seeing your opponent's emotes. It is kept in your browser only.
+- **The bot** answers some taunts and friendly emotes, and sometimes reacts when a round ends. Its replies are cosmetic too.
+- **Screen readers** are told what the other player did ("Lucky shows you the finger."). With "reduce motion" set, a hand emote is a still pose and a body emote is only its bubble.
+
 ## Scoring and Drink Roulette
 
 - Your distance is |dice total - target|, reduced by Read and Fortune rewards (never below 0).

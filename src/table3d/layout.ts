@@ -414,6 +414,12 @@ export interface HandPose {
   curl: number;
   /** Turn about the arm: 0 is palm down, -PI/2 is palm turned to the left (a handshake, thumb up). */
   roll?: number;
+  /** How curled each finger is, index to little, in place of `curl`. A gesture such as the middle finger needs them apart. */
+  fingers?: [number, number, number, number];
+  /** How curled the thumb is, in place of `curl`. */
+  thumb?: number;
+  /** How far the thumb sticks out sideways, away from the fingers: 0 lies along them, about 1.5 points straight out. */
+  thumbOut?: number;
 }
 
 export type HandKind = 'main' | 'off';
@@ -428,7 +434,28 @@ export const across = (side: 'me' | 'opp', v: Vec3): Vec3 => (side === 'me' ? v 
 
 /** A pose worked out for your seat, turned to the other seat. */
 export function seatPose(side: 'me' | 'opp', p: HandPose): HandPose {
-  return side === 'me' ? p : { pos: across('opp', p.pos), yaw: p.yaw + Math.PI, pitch: p.pitch, curl: p.curl, roll: p.roll };
+  return side === 'me' ? p : { ...p, pos: across('opp', p.pos), yaw: p.yaw + Math.PI };
+}
+
+/** A pose part of the way from `a` to `b`. A finger one of them does not set separately follows its `curl`. */
+export function mixPose(a: HandPose, b: HandPose, u: number): HandPose {
+  const finger = (p: HandPose, i: number) => p.fingers?.[i] ?? p.curl;
+  const separate = a.fingers !== undefined || b.fingers !== undefined;
+  const pose: HandPose = {
+    pos: mixV(a.pos, b.pos, u),
+    yaw: mix(a.yaw, b.yaw, u),
+    pitch: mix(a.pitch, b.pitch, u),
+    curl: mix(a.curl, b.curl, u),
+    roll: mix(a.roll ?? 0, b.roll ?? 0, u),
+  };
+  if (separate) pose.fingers = [0, 1, 2, 3].map((i) => mix(finger(a, i), finger(b, i), u)) as [number, number, number, number];
+  if (a.thumb !== undefined || b.thumb !== undefined) pose.thumb = mix(a.thumb ?? a.curl, b.thumb ?? b.curl, u);
+  if (a.thumbOut !== undefined || b.thumbOut !== undefined) {
+    // Without a setting the thumb sticks out as far as its own curl would let it.
+    const out = (p: HandPose) => p.thumbOut ?? 0.6 - (p.thumb ?? p.curl) * 0.9;
+    pose.thumbOut = mix(out(a), out(b), u);
+  }
+  return pose;
 }
 
 /**

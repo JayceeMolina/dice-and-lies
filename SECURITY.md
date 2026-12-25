@@ -81,6 +81,17 @@ Making the game work well on a phone added no package, no permission prompt and 
 - **Keyboard shortcuts** only select a card or open or close a panel. They are ignored while typing in a box and with Ctrl, Cmd or Alt held, and none of them plays or passes, so a stray key cannot make a move.
 - **Nothing new is saved.** None of this adds a key to `localStorage` or `sessionStorage`; the keys the game already used are unchanged.
 
+## 3d. Emotes
+
+Emotes (the finger, thumbs, wave and the rest) add no package, no asset, no connection and no stored match data.
+
+- **Cosmetic only.** An emote never reaches the engine. It cannot change a die, a card, a clock or a score, and it is not part of the match view. The server keeps it next to the seat, not inside the match, and `ServerState.emotes` carries only `{ id, n }` for each seat: a name from a fixed list of ten and a counter.
+- **Checked like every other message.** `POST /api/emote` has the same same-origin, JSON, 4 KB and per-address limits as the rest. The seat comes from the secret token, never from the message. The id is rebuilt from a fixed list (`src/net/emotes.ts`, a plain `Set` lookup, so names such as `__proto__` or `constructor` are not accepted), and anything else is rejected. Lowering one is `{ "id": null }`.
+- **Limited per seat.** One emote every 500 ms and 8 every 20 seconds, with a plain error ("Easy on the emotes.") beyond that. Lowering is never limited, so nobody is stuck holding one up. An emote needs a started match with two players, is cleared when a new match starts, and is dropped when a player's last connection goes.
+- **Nothing is shown that is not already known.** A speech bubble is one of a few fixed words ("HA HA HA", "GG"), taken from the same list, never from what a player typed. There is no free text, so an emote cannot be used to send a message, a link or a name.
+- **The other player's emotes can be switched off** (the "Hide their emotes" switch). That one true/false value is kept in `localStorage` under `dal-hide-emotes`; anything other than the value the game wrote is ignored.
+- **Art and motion are our own.** The ten icons are letter grids in `src/ui/emoteSprites.ts` and the hands are the game's own blocky shapes, so no image or model is downloaded and the Content Security Policy is unchanged. The hand poses are plain functions of time and honour "reduce motion".
+
 ## 4. Checks you can run
 
 ```bash

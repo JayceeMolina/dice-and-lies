@@ -3,6 +3,7 @@ import { Match } from '../engine/match';
 import { SecureRng } from '../engine/rng';
 import { MatchTimer } from '../engine/timers';
 import type { PlayerId, Result } from '../engine/types';
+import { EMOTES, EMOTE_BURST, EMOTE_GAP_MS, EMOTE_WINDOW_MS, cleanEmote, type EmoteSlot } from './emotes';
 import { FeedTracker } from './feed';
 import {
   ROOM_ALPHABET,
@@ -52,6 +53,10 @@ interface Seat {
   token: string;
   profile: Profile;
   sinks: Set<Sink>;
+  /** The gesture this player is making, and when it runs out (never, for one they hold up). */
+  emote: { slot: EmoteSlot; until: number } | null;
+  /** When this player recently started an emote, for the limit on how often they may. */
+  emoteTimes: number[];
 }
 
 interface Room {
@@ -70,6 +75,8 @@ interface Room {
   createdAt: number;
   /** When someone was last connected or did something. */
   lastActive: number;
+  /** Counts the emotes made in this room, so each one has a number of its own. */
+  emoteCount: number;
 }
 
 export interface RoomsOptions {
@@ -130,7 +137,7 @@ export class Rooms {
     const now = this.now();
     this.rooms.set(code, {
       code,
-      seats: [{ token, profile, sinks: new Set() }, null],
+      seats: [{ token, profile, sinks: new Set(), emote: null, emoteTimes: [] }, null],
       match: null,
       clock: null,
       tracker: new FeedTracker(),
@@ -141,6 +148,7 @@ export class Rooms {
       hold: null,
       createdAt: now,
       lastActive: now,
+      emoteCount: 0,
     });
     return { ok: true, code, token, seat: 0 };
   }
@@ -151,7 +159,7 @@ export class Rooms {
     // The same answer for "no such room" and "full", so codes cannot be probed.
     if (!room || room.seats[1]) return { ok: false, error: 'No open game with that code.' };
     const token = newToken();
-    room.seats[1] = { token, profile, sinks: new Set() };
+    room.seats[1] = { token, profile, sinks: new Set(), emote: null, emoteTimes: [] };
     room.lastActive = this.now();
     this.startMatch(room);
     this.broadcast(room);
@@ -196,7 +204,10 @@ export class Rooms {
     this.sendTo(room, seat, sink);
     this.broadcast(room);
     return () => {
-      room.seats[seat]?.sinks.delete(sink);
+      const gone = room.seats[seat];
+      gone?.sinks.delete(sink);
+      // A gesture held up by someone whose connection dropped is lowered, so it cannot stay up for ever.
+      if (gone && gone.sinks.size === 0) gone.emote = null;
       room.lastActive = this.now();
       if (this.rooms.get(room.code) !== room) return;
       this.reviewClock(room);
@@ -223,6 +234,42 @@ export class Rooms {
     const result = match.dispatch(action);
     if (!result.ok) return { ok: false, error: result.error };
     this.afterChange(room, result);
+    return { ok: true };
+  }
+
+  /**
+   * Makes a gesture for this seat, or lowers the one being held (`{ id: null }`). It only ever changes what the other
+   * screen shows. Only the name is read from what the client sent, and it has to be on the list.
+   */
+  emote(rawCode: unknown, token: unknown, raw: unknown): Outcome {
+    const found = this.find(rawCode, token);
+    if (!found) return { ok: false, error: 'This game is no longer available.' };
+    const { room, seat } = found;
+    if (!room.match || !room.seats[1]) return { ok: false, error: 'Waiting for an opponent to join.' };
+    const id = cleanEmote(raw);
+    if (id === undefined) return { ok: false, error: 'That emote was not understood.' };
+    const mine = room.seats[seat]!;
+    const now = this.now();
+    if (id === null) {
+      if (mine.emote) {
+        mine.emote = null;
+        this.broadcast(room);
+      }
+      return { ok: true };
+    }
+    // Lowering is never limited. Starting one is, so a button held down cannot flood the other screen.
+    const recent = mine.emoteTimes.filter((t) => now - t < EMOTE_WINDOW_MS);
+    const last = recent[recent.length - 1];
+    if (recent.length >= EMOTE_BURST || (last !== undefined && now - last < EMOTE_GAP_MS)) {
+      mine.emoteTimes = recent;
+      return { ok: false, error: 'Easy on the emotes.' };
+    }
+    recent.push(now);
+    mine.emoteTimes = recent;
+    const ms = EMOTES[id].ms;
+    mine.emote = { slot: { id, n: ++room.emoteCount }, until: ms === 0 ? Infinity : now + ms };
+    room.lastActive = now;
+    this.broadcast(room);
     return { ok: true };
   }
 
@@ -289,6 +336,7 @@ export class Rooms {
     room.grace = [GRACE_MS, GRACE_MS];
     room.stallKey = '';
     room.ready = [false, false];
+    for (const s of room.seats) if (s) s.emote = null;
     const match = this.makeMatch();
     room.match = match;
     room.tracker = new FeedTracker(room.tracker.lastShotId);
@@ -413,8 +461,15 @@ export class Rooms {
       hold: room.hold ? { seat: room.hold.seat, msLeft: Math.max(0, room.grace[room.hold.seat] - (this.now() - room.hold.since)) } : null,
       peers: [this.peer(room, 0), this.peer(room, 1)],
       ready: [...room.ready],
+      emotes: [this.emoteOf(room, 0), this.emoteOf(room, 1)],
     };
     return { type: 'state', state };
+  }
+
+  /** What a seat is gesturing now. A gesture that ran its time is no longer shown to anyone who joins or reconnects. */
+  private emoteOf(room: Room, seat: PlayerId): EmoteSlot | null {
+    const e = room.seats[seat]?.emote;
+    return e && e.until > this.now() ? e.slot : null;
   }
 
   private sendTo(room: Room, seat: PlayerId, sink: Sink): void {

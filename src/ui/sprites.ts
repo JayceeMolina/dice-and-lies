@@ -108,7 +108,7 @@ export const SPRITES: Record<SpriteName, string[]> = {
   ],
 };
 
-interface Palette {
+export interface Palette {
   [letter: string]: string;
 }
 
@@ -142,9 +142,9 @@ const CATEGORY_SPRITES: Record<CardCategory, SpriteName> = {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-function draw(grid: string[], palette: Palette, label: string): SVGSVGElement {
+export function draw(grid: string[], palette: Palette, label: string): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${SPRITE_SIZE} ${grid.length}`);
+  svg.setAttribute('viewBox', `0 0 ${grid[0]?.length ?? SPRITE_SIZE} ${grid.length}`);
   svg.setAttribute('class', 'sprite');
   svg.setAttribute('shape-rendering', 'crispEdges');
   if (label) {

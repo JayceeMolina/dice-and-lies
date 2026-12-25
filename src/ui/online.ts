@@ -1,4 +1,5 @@
 import { type Action, type MatchView, type PlayerId, type Result } from '../engine/types';
+import { isHeld, type EmoteId, type EmoteSlot } from '../net/emotes';
 import type { PeerInfo, ServerMessage, ServerState } from '../net/protocol';
 import { post, type Session } from './api';
 import type { GameApi, OnlineInfo } from './game';
@@ -255,6 +256,21 @@ export class OnlineGame implements GameApi {
   private countdown(): number | null {
     if (this.frozen !== null) return this.frozen;
     return this.deadline === null ? null : Math.max(0, this.deadline - Date.now());
+  }
+
+  get emotes(): [EmoteSlot | null, EmoteSlot | null] {
+    return this.state?.emotes ?? [null, null];
+  }
+
+  /** Gestures are only for show, so a refusal (the limit on how often, a dropped connection) is not worth a message. */
+  emote(id: EmoteId | null): void {
+    void post('/api/emote', { room: this.session.room, token: this.session.token, emote: { id } });
+  }
+
+  emoteEnded(seat: PlayerId, n: number): void {
+    // Only the player who made a gesture can put it down, and only one held up needs saying: the server lets the rest run out.
+    const mine = this.state?.emotes[seat];
+    if (seat === this.you && mine?.n === n && isHeld(mine.id)) this.emote(null);
   }
 
   act(action: Action): Result {

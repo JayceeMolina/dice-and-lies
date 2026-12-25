@@ -125,15 +125,18 @@ export function createHand(kind: HandKind, keep: Keep): HandRig {
       root.rotation.y = pose.yaw;
       root.rotation.x = pose.pitch;
       root.rotation.z = pose.roll ?? 0;
-      const c = Math.min(1, Math.max(0, pose.curl));
-      for (const f of fingers) {
-        f.base.rotation.x = -c * 1.25 * f.weight;
-        f.tip.rotation.x = -c * 1.35 * f.weight;
-      }
-      // The thumb folds across the fingers as the hand closes.
-      thumbBase.rotation.y = -side * (0.6 - c * 0.9);
-      thumbBase.rotation.x = -c * 0.35;
-      thumbTip.rotation.x = -c * 0.7;
+      const clamp = (v: number) => Math.min(1, Math.max(0, v));
+      const c = clamp(pose.curl);
+      fingers.forEach((f, i) => {
+        const fc = clamp(pose.fingers?.[i] ?? c);
+        f.base.rotation.x = -fc * 1.25 * f.weight;
+        f.tip.rotation.x = -fc * 1.35 * f.weight;
+      });
+      // The thumb folds across the fingers as the hand closes, unless the pose sets it by itself.
+      const tc = clamp(pose.thumb ?? c);
+      thumbBase.rotation.y = -side * (pose.thumbOut ?? 0.6 - tc * 0.9);
+      thumbBase.rotation.x = -tc * 0.35;
+      thumbTip.rotation.x = -tc * 0.7;
 
       // The sleeve runs from the wrist to the shoulder.
       root.updateMatrixWorld(true);
