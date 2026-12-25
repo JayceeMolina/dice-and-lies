@@ -198,6 +198,16 @@ const RECIPES: Record<Cue, Recipe> = {
   lose(o, t) {
     [330, 311, 294].forEach((f, i) => tone(o, t + i * 0.22, f, 0.5, 0.12, { type: 'sawtooth', lowpass: 800 }));
   },
+  callHit(o, t) {
+    [880, 1319].forEach((f, i) => {
+      tone(o, t + i * 0.09, f, 0.32, 0.16, { type: 'triangle' });
+      tone(o, t + i * 0.09, f * 2, 0.18, 0.05);
+    });
+  },
+  callMiss(o, t) {
+    tone(o, t, 247, 0.22, 0.14, { type: 'triangle', to: 165 });
+    burst(o, t, 700, 0.1, 0.07, { type: 'lowpass' });
+  },
   victory(o, t) {
     [523, 659, 784].forEach((f, i) => tone(o, t + i * 0.12, f, 0.6, 0.2, { type: 'triangle' }));
     tone(o, t + 0.4, 1047, 1.1, 0.22, { type: 'triangle' });

@@ -76,28 +76,42 @@ function fail(): void {
 
 /** A short caption for a card that was just played. The feed on the page says the same in words, so this is only for show. */
 function toast(text: string, category: CardCategory, side: 'me' | 'opp'): void {
+  show(text, category, side, 2600);
+}
+
+/**
+ * How one of your own Read, Double Agent or Fortune calls turned out. Only ever called for the person who made it,
+ * and it is longer on screen than a card caption because it is a sentence to read. Does nothing without the 3D table;
+ * the call is listed beside your dice either way.
+ */
+export function announceCall(text: string, tone: 'hit' | 'miss' | 'blocked'): void {
+  show(text, `call ${tone}`, 'me', 4200);
+}
+
+function show(text: string, classes: string, side: 'me' | 'opp', ms: number): void {
   if (!toasts) return;
   const t = document.createElement('div');
-  t.className = `toast ${category} ${side}`;
+  t.className = `toast ${classes} ${side}`;
   t.textContent = text;
   toasts.append(t);
   while (toasts.children.length > 3) toasts.firstElementChild?.remove();
   // Drawn with the animation call rather than a style rule: the page is rebuilt often and moves this element every time,
   // which would start a style animation over from the beginning.
   if (reducedMotion() || typeof t.animate !== 'function') {
-    window.setTimeout(() => t.remove(), 2600);
+    window.setTimeout(() => t.remove(), ms);
     return;
   }
   const side_ = side === 'me' ? 1 : -1;
+  const lead = 0.15 * (2600 / ms);
   t.animate(
     [
       { opacity: 0, transform: `translate(${side_ * -1.6}rem, -.9rem) scale(.78)` },
-      { opacity: 1, transform: `translate(0, .15rem) scale(1.08)`, offset: 0.09 },
-      { opacity: 1, transform: 'none', offset: 0.15 },
-      { opacity: 1, transform: 'none', offset: 0.82 },
+      { opacity: 1, transform: `translate(0, .15rem) scale(1.08)`, offset: lead * 0.6 },
+      { opacity: 1, transform: 'none', offset: lead },
+      { opacity: 1, transform: 'none', offset: 1 - 0.18 * (2600 / ms) },
       { opacity: 0, transform: 'translateY(-.5rem) scale(.96)' },
     ],
-    { duration: 2600, easing: 'ease-out', fill: 'both' },
+    { duration: ms, easing: 'ease-out', fill: 'both' },
   ).onfinish = () => t.remove();
   t.animate(
     [{ boxShadow: '0 3px 0 rgba(0,0,0,.4), 0 0 0 0 var(--cat, #7a58a8)' }, { boxShadow: '0 3px 0 rgba(0,0,0,.4), 0 0 0 .7rem transparent' }],

@@ -203,12 +203,24 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 .toasts { position: absolute; left: 0; right: 0; top: .6rem; display: grid; gap: .35rem; justify-items: center; pointer-events: none; }
 .toast { padding: .2rem .8rem; background: rgba(22, 13, 31, .86); border: 2px solid var(--cat, var(--edge)); border-radius: 8px; font: 700 1.15rem var(--pixel); color: var(--text); box-shadow: 0 3px 0 rgba(0, 0, 0, .4); }
 .toast.me { border-bottom-width: 4px; }
+/* How your own Read, Double Agent or Fortune went. Green for a hit, red for a miss, grey when nothing was learned. */
+.toast.call { --cat: var(--edge); max-width: 92%; text-align: center; line-height: 1.15; }
+.toast.call.hit { --cat: var(--mint); } .toast.call.miss { --cat: var(--cranberry); } .toast.call.blocked { --cat: var(--muted); }
 
 /* With the 3D table showing, the flat dice and trays stay for screen readers only. */
 .sr { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .felt.three .seat { padding: .7rem 1.1rem; }
 .felt.three .seat.theirs { background: #34204c; }
 .tally { margin: .1rem 0 0; color: var(--muted); font-size: .92rem; }
+
+/* Your Read, Double Agent and Fortune this round. A dashed edge means still waiting. The words say the result, so colour is not the only sign. */
+.calls { text-align: left; list-style: none; display: grid; gap: .35rem; margin: .1rem 0 .8rem; padding: 0; }
+.call { --c: var(--edge); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6rem; padding: .2rem .65rem .25rem; background: rgba(22, 13, 31, .45); border: 2px solid var(--c); border-left-width: 8px; border-radius: 6px; }
+.call strong { font: 400 1.12rem var(--pixel); color: var(--c); }
+.call span { color: var(--text); font-size: .93rem; }
+.call.wait { border-style: dashed; border-left-style: solid; }
+.call.hit { --c: var(--mint); } .call.miss { --c: var(--cranberry); } .call.blocked { --c: var(--muted); }
+.calls.scored { margin: .6rem 0 .2rem; }
 
 /* What the screen knows about a die, in the colour of the ring under it on the table. */
 .notes { display: flex; flex-wrap: wrap; gap: .3rem .5rem; margin: .45rem 0 .1rem; }
@@ -389,6 +401,7 @@ button, .card, .field, summary { touch-action: manipulation; }
   .tally { margin: .15rem 0 0; font-size: .85rem; }
   .notes { margin: .3rem 0 0; gap: .2rem .35rem; }
   .note { font-size: .85rem; padding: 0 .4rem .05rem; }
+  .calls { gap: .25rem; margin: .15rem 0 .4rem; } .call { padding: .1rem .5rem .15rem; } .call strong { font-size: 1rem; } .call span { font-size: .85rem; }
   .total { margin: .15rem 0 .4rem; } .total strong { font-size: 1.6rem; }
 
   /* The strip of cards scrolls sideways, so the hand is one row high however many cards there are. */

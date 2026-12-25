@@ -82,6 +82,8 @@ export interface PlayerState {
   exposed: boolean[];
   readBonus: number;
   fortunes: Array<'above' | 'below'>;
+  /** Read, Double Agent and Fortune played this round and how each turned out. Private until the round ends. */
+  calls: Call[];
   jammed: boolean;
   /** Stall: this player has one fewer action on their next turn. */
   stalled: boolean;
@@ -113,7 +115,40 @@ export interface PendingResponse {
 export interface Prediction {
   owner: PlayerId;
   category: CardCategory;
+  /** Which of the owner's `calls` this settles. */
+  call: number;
 }
+
+/**
+ * A guess a player has made with Read, Double Agent or Fortune, and how it turned out. Only its owner sees it
+ * during the round, since a Read result says something about a hidden die. Both players see every call once
+ * the round is scored. Fields hold what the owner chose and what they were shown, nothing else.
+ */
+export type Call =
+  | {
+      card: 'Read';
+      /** The opposing die guessed at, counted from 0. */
+      target: number;
+      guess: number;
+      /** `blocked`: a Nullify cancelled the card, so nothing was learned. */
+      outcome: 'hit' | 'miss' | 'blocked';
+    }
+  | {
+      card: 'Double Agent';
+      category: CardCategory;
+      /** `expired`: no card was revealed by the opponent before the round ended. */
+      outcome: 'pending' | 'hit' | 'miss' | 'expired';
+      /** The card that settled it. It was shown to both players when it was revealed. */
+      shown: CardName | null;
+    }
+  | {
+      card: 'Fortune';
+      call: 'above' | 'below';
+      /** Settled when the round is scored. */
+      outcome: 'pending' | 'hit' | 'miss';
+      /** The opponent's total as scored (after Fate Swap), once the round is scored. */
+      oppTotal: number | null;
+    };
 
 export interface RoundResult {
   dice: [number[], number[]];
@@ -126,6 +161,8 @@ export interface RoundResult {
   winner: PlayerId | null;
   loser: PlayerId | null;
   revealedFaceDown: [Card[], Card[]];
+  /** Every Read, Double Agent and Fortune each player made, in the order they were played. */
+  calls: [Call[], Call[]];
 }
 
 export type Phase =
@@ -258,6 +295,8 @@ export interface MatchView {
     losses: number;
     lockedAll: boolean[];
     jammed: boolean;
+    /** Your own Read, Double Agent and Fortune this round. The opponent's are never in your view. */
+    calls: Call[];
     /** Your free reroll is still available this round. */
     canReroll: boolean;
   };

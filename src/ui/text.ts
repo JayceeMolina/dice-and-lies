@@ -1,4 +1,6 @@
-import type { CardName, GameEvent, PlayerId } from '../engine/types';
+import { CARD_DEFS } from '../engine/cards';
+import type { Call, CardName, GameEvent, PlayerId } from '../engine/types';
+import { CATEGORY_LABELS } from './cardInputs';
 
 /** "1 in 5", or "certain" when elimination is guaranteed. */
 export function odds(chance: number): string {
@@ -45,7 +47,8 @@ export type FeedItem = Omit<FeedEntry, 'id'>;
  * count. Notably `cardPlayed` is ignored: an attack stays unnamed while its target is still
  * deciding, and `cardResolved` names it afterwards. A missed Double Agent is not shown, since it
  * would rule out a category. Dice, values, guesses, calls and Read results
- * never reach the table.
+ * never reach the table. Those are for the player who made the call, who gets them through their own
+ * view (`callNote` below), and for both players once the round is scored.
  */
 export function feedItem(e: GameEvent): FeedItem | null {
   switch (e.type) {
@@ -64,4 +67,83 @@ export function feedItem(e: GameEvent): FeedItem | null {
     default:
       return null;
   }
+}
+
+/** How a call looks on screen: `wait` is still undecided, `blocked` and `none` changed nothing. */
+export type CallTone = 'wait' | 'hit' | 'miss' | 'blocked';
+
+export interface CallNote {
+  tone: CallTone;
+  /** A few words: what the call was and how it went. */
+  title: string;
+  /** What exactly happened, in a sentence. */
+  detail: string;
+  /** The same in a few words, for the caption over the 3D table. */
+  short: string;
+}
+
+const lower = (s: string) => s.toLowerCase();
+
+/**
+ * Says in words how a Read, Double Agent or Fortune call stands. Dice are counted from 1 here, the same as everywhere
+ * on screen. `target` is the round's target number. `whose` is `them` only for the opponent's calls in the round-end
+ * panel, where both players see every call; during the round you only ever get your own.
+ */
+export function callNote(call: Call, target: number, whose: 'you' | 'them' = 'you'): CallNote {
+  const mine = whose === 'you';
+  switch (call.card) {
+    case 'Read': {
+      const die = mine ? `Their die ${call.target + 1}` : `Your die ${call.target + 1}`;
+      if (call.outcome === 'hit') {
+        return mine
+          ? { tone: 'hit', title: 'Read hit', detail: `${die} is ${call.guess}. Your distance drops by 2.`, short: `Read hit: die ${call.target + 1} is ${call.guess}` }
+          : { tone: 'hit', title: 'Read hit', detail: `${die} was ${call.guess}. Their distance dropped by 2.`, short: `Read hit: die ${call.target + 1} was ${call.guess}` };
+      }
+      if (call.outcome === 'miss') {
+        return { tone: 'miss', title: 'Read missed', detail: `${die} ${mine ? 'is' : 'was'} not ${call.guess}.`, short: `Read missed: die ${call.target + 1} is not ${call.guess}` };
+      }
+      return { tone: 'blocked', title: 'Read blocked', detail: mine ? 'They cancelled it, so you learned nothing.' : 'You cancelled it.', short: 'Read blocked' };
+    }
+    case 'Double Agent': {
+      const wanted = lower(CATEGORY_LABELS[call.category]);
+      if (call.outcome === 'pending') {
+        return { tone: 'wait', title: 'Double Agent waiting', detail: `Looking for a ${wanted} card. Their next card settles it.`, short: 'Double Agent waiting' };
+      }
+      if (call.outcome === 'expired' || call.shown === null) {
+        return {
+          tone: 'blocked',
+          title: 'Double Agent unused',
+          detail: mine ? 'They showed no card afterwards, so it never settled.' : 'You showed no card afterwards, so it never settled.',
+          short: 'Double Agent unused',
+        };
+      }
+      const got = lower(CATEGORY_LABELS[CARD_DEFS[call.shown].category]);
+      const who = mine ? 'They' : 'You';
+      if (call.outcome === 'hit') {
+        return { tone: 'hit', title: 'Double Agent hit', detail: `${who} showed ${call.shown}, a ${got} card. ${mine ? 'You' : 'They'} drew a card.`, short: 'Double Agent hit: draw a card' };
+      }
+      return { tone: 'miss', title: 'Double Agent missed', detail: `${who} showed ${call.shown}, a ${got} card, not ${wanted}.`, short: `Double Agent missed: ${call.shown} is ${got}` };
+    }
+    case 'Fortune': {
+      if (call.outcome === 'pending') {
+        return { tone: 'wait', title: 'Fortune waiting', detail: `You called ${call.call} the target. It is settled when the round is scored.`, short: 'Fortune waiting' };
+      }
+      const total = call.oppTotal ?? 0;
+      const where = total > target ? 'above' : total < target ? 'below' : 'on';
+      const counted = `${mine ? 'Their' : 'Your'} total counted as ${total}, ${where === 'on' ? 'on the target' : `${where} the target`}.`;
+      return call.outcome === 'hit'
+        ? { tone: 'hit', title: 'Fortune hit', detail: `${counted} ${mine ? 'Your' : 'Their'} distance ${mine ? 'drops' : 'dropped'} by 1.`, short: `Fortune hit: their total is ${total}` }
+        : { tone: 'miss', title: 'Fortune missed', detail: `${counted} ${mine ? 'You' : 'They'} called ${call.call}.`, short: `Fortune missed: their total is ${total}` };
+    }
+  }
+}
+
+/** Which calls just changed since the last screen: new ones that were settled at once, and waiting ones that got settled. */
+export function settledCalls(before: ReadonlyMap<string, string>, key: (i: number) => string, calls: readonly Call[]): number[] {
+  const out: number[] = [];
+  calls.forEach((c, i) => {
+    const was = before.get(key(i));
+    if (c.outcome !== 'pending' && was !== c.outcome) out.push(i);
+  });
+  return out;
 }

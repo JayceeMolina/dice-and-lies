@@ -37,6 +37,7 @@ function blankPlayer(): PlayerState {
     exposed: [],
     readBonus: 0,
     fortunes: [],
+    calls: [],
     jammed: false,
     stalled: false,
     rerolled: false,
@@ -194,6 +195,7 @@ export class Match {
       pl.exposed = Array(cfg.dice).fill(false);
       pl.readBonus = 0;
       pl.fortunes = [];
+      pl.calls = [];
       pl.jammed = false;
       pl.stalled = false;
       pl.rerolled = false;
@@ -443,6 +445,14 @@ export class Match {
     this.onReveal(defender, fd.card, events);
 
     if (fd.card.name === 'Nullify') {
+      if (resolved.card.name === 'Read') {
+        s.players[actor].calls.push({
+          card: 'Read',
+          target: resolved.params.target!,
+          guess: resolved.params.guess!,
+          outcome: 'blocked',
+        });
+      }
       events.push({ type: 'cardCancelled', card: resolved.card });
       events.push({ type: 'cardResolved', player: actor, card: resolved.card, answeredBy: fd.card });
       this.finishAction(actor, events, passTurn);
@@ -678,6 +688,7 @@ export class Match {
       case 'Read': {
         const correct = opp.dice[params.target!] === params.guess;
         if (correct) me.readBonus += 2;
+        me.calls.push({ card: 'Read', target: params.target!, guess: params.guess!, outcome: correct ? 'hit' : 'miss' });
         events.push({ type: 'readResult', player: actor, correct });
         break;
       }
@@ -685,10 +696,12 @@ export class Match {
         opp.exposed[params.target!] = true;
         break;
       case 'Double Agent':
-        s.predictions.push({ owner: actor, category: params.category! });
+        me.calls.push({ card: 'Double Agent', category: params.category!, outcome: 'pending', shown: null });
+        s.predictions.push({ owner: actor, category: params.category!, call: me.calls.length - 1 });
         break;
       case 'Fortune':
         me.fortunes.push(params.call!);
+        me.calls.push({ card: 'Fortune', call: params.call!, outcome: 'pending', oppTotal: null });
         break;
       case 'Jam':
         opp.jammed = true;
@@ -719,12 +732,20 @@ export class Match {
     for (const pr of s.predictions) {
       if (pr.owner === player) {
         keep.push(pr);
-      } else if (pr.category === category) {
-        this.draw(pr.owner, 1, events);
-        events.push({ type: 'predictionHit', player: pr.owner });
-        events.push({ type: 'cardsDrawn', player: pr.owner, count: 1 });
       } else {
-        events.push({ type: 'predictionMissed', player: pr.owner });
+        const call = s.players[pr.owner].calls[pr.call];
+        const hit = pr.category === category;
+        if (call.card === 'Double Agent') {
+          call.outcome = hit ? 'hit' : 'miss';
+          call.shown = card.name;
+        }
+        if (hit) {
+          this.draw(pr.owner, 1, events);
+          events.push({ type: 'predictionHit', player: pr.owner });
+          events.push({ type: 'cardsDrawn', player: pr.owner, count: 1 });
+        } else {
+          events.push({ type: 'predictionMissed', player: pr.owner });
+        }
       }
     }
     s.predictions = keep;
@@ -748,6 +769,15 @@ export class Match {
         const correct = call === 'above' ? oppTotal > s.target : oppTotal < s.target;
         if (correct) rewards[p] += 1;
       }
+      // Each Fortune call was recorded when its card was played, so it settles on the same rule as the reward.
+      for (const call of s.players[p].calls) {
+        if (call.card === 'Fortune') {
+          call.oppTotal = oppTotal;
+          call.outcome = (call.call === 'above' ? oppTotal > s.target : oppTotal < s.target) ? 'hit' : 'miss';
+        } else if (call.card === 'Double Agent' && call.outcome === 'pending') {
+          call.outcome = 'expired';
+        }
+      }
     }
 
     const finalDistances: [number, number] = [
@@ -770,6 +800,7 @@ export class Match {
       winner,
       loser,
       revealedFaceDown: [p0.faceDown.map((f) => f.card), p1.faceDown.map((f) => f.card)],
+      calls: [p0.calls.map((c) => ({ ...c })), p1.calls.map((c) => ({ ...c }))],
     };
     s.lastResult = result;
     s.pending = null;
@@ -815,6 +846,7 @@ export class Match {
         losses: me.losses,
         lockedAll: [...me.lockedAll],
         jammed: me.jammed,
+        calls: me.calls.map((c) => ({ ...c })),
         canReroll: !me.rerolled,
       },
       opponent: {

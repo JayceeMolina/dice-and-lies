@@ -71,6 +71,7 @@ The game is built to be played on a phone, upright or on its side, with no app a
 - **Landscape puts the 3D table on the left and your seat on the right,** all on one screen with no page scroll.
 - **Big, spaced-out buttons** (at least 40 px), 16 px text boxes so iOS does not zoom in, and short header labels. The page respects the notch and the home bar.
 - **Pass asks twice.** While you still have cards to use, the first tap on Pass turns the button into **Tap again to pass** for three seconds, because a pass cannot be taken back and thumbs slip. With nothing left to play it passes at once.
+- **Your calls report back.** Read, Double Agent and Fortune each show a line in your seat: waiting, hit, missed or blocked, in words as well as colour. When one settles, a caption pops up on the 3D table, a short sound plays and a screen reader says it. Only you see this during the round; the round-end panel lists every call from both players.
 - **A low-time warning.** In the last 15 seconds the clock turns red and shows the seconds left. At 10 seconds, phones that support it give one short buzz.
 - **The screen stays on** during a game (where the browser allows it), so it does not dim while you think or wait for your friend.
 - **Vibration** gives a small tap for your turn and stronger ones for a knockout or a lost round. It follows the sound settings: if sound effects are muted or at zero, it stays still. Phones that cannot vibrate (iPhones in Safari, most desktops) simply do not.
@@ -147,7 +148,7 @@ src/ui/
   view.ts       draws the table, cards, dice, the Drink Roulette tray and its animation
   motion.ts     the page's movement: deals, slides, counters, confetti. The page is rebuilt on every redraw, so it remembers what was there and plays only what is new
   sprites.ts    all pixel art, drawn as letter grids (glasses, card icons, player pictures)
-  text.ts       the Drink Roulette result line, the odds wording and what "On the table" may show
+  text.ts       the Drink Roulette result line, the odds wording, what "On the table" may show and how a call is worded
   guide.ts      the Guide panel docked on the right (how drawing works, plus every card with its copies), built from the engine's card list
   cardInputs.ts which choices each card needs (die, target, value, ...)
   device.ts     screen stays awake and vibration: small, guarded calls to what the browser offers
@@ -188,6 +189,7 @@ timer.sync();
 - `dispatch(action)` returns `{ ok: true, events }` or `{ ok: false, error }`.
 - Events never contain hidden dice values, so both players can receive them. `match.publicLog` keeps all of them, including `turnChanged` with the actions available.
 - When someone plays an **offensive** card against a defender with any face-down card, `waitingOnResponse` is true for **both** players, so the pause tells you nothing. The defender's `respond` view holds only their own answer options: it never says which card was played or which dice it is aimed at. Cards that are not offensive resolve at once, with no pause.
+- A player's own Read, Double Agent and Fortune results are in `MatchView.me.calls`, never in an event and never in the opponent's view. `RoundResult.calls` holds both players' calls once the round is scored.
 - The screen shows an "On the table" list built only from `cardResolved`, `cardSetFaceDown`, `passed`, `visibleRerolled` and `predictionHit`. `cardResolved` is sent after any response, so an attack is never named while its target is deciding, and it carries no dice, values or guesses. The Guide panel on the right lists every card, its copies and its effect. The feed sits in a rail on the left of the board.
 - Replays (seed plus accepted actions) are **off by default** because they reveal every hidden die and card. Use `new Match({ seed, recordReplay: true })` and `match.exportReplay()` on a server or in your own tools, never in what a player receives.
 

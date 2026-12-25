@@ -26,7 +26,10 @@ export type Cue =
   | 'win'
   | 'lose'
   | 'victory'
-  | 'defeat';
+  | 'defeat'
+  /** Only ever played for the player who made the call, when their Read or Double Agent is settled. */
+  | 'callHit'
+  | 'callMiss';
 
 export interface ScheduledCue {
   cue: Cue;

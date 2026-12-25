@@ -925,6 +925,116 @@ describe('prediction cards', () => {
   });
 });
 
+// ------------------------------------------------------------ call outcomes
+
+describe('call outcomes', () => {
+  it('Read records a hit or a miss for its owner straight away', () => {
+    const m = setup();
+    setDice(m, 1, [6, 4, 2]);
+    const a = give(m, 0, 'Read');
+    must(m.dispatch({ type: 'play', player: 0, cardId: a, params: { target: 1, guess: 4 } }));
+    expect(m.viewFor(0).me.calls).toEqual([{ card: 'Read', target: 1, guess: 4, outcome: 'hit' }]);
+    m.state.active = 0;
+    m.state.actionsLeft = 1;
+    const b = give(m, 0, 'Read');
+    must(m.dispatch({ type: 'play', player: 0, cardId: b, params: { target: 2, guess: 5 } }));
+    expect(m.viewFor(0).me.calls.map((c) => c.outcome)).toEqual(['hit', 'miss']);
+  });
+
+  it('a Nullify leaves the Read blocked, with no hit and no bonus', () => {
+    const m = setup();
+    setDice(m, 1, [6, 4, 2]);
+    const read = give(m, 0, 'Read');
+    const nul = m.state.nextCardId++;
+    m.state.players[1].faceDown.push({ card: { id: nul, name: 'Nullify' }, linkedDie: null });
+    must(m.dispatch({ type: 'play', player: 0, cardId: read, params: { target: 1, guess: 4 } }));
+    must(m.dispatch({ type: 'respond', player: 1, use: nul }));
+    expect(m.viewFor(0).me.calls).toEqual([{ card: 'Read', target: 1, guess: 4, outcome: 'blocked' }]);
+    expect(m.state.players[0].readBonus).toBe(0);
+  });
+
+  it('Double Agent waits, then settles on the opponent\'s next revealed card', () => {
+    const m = setup();
+    const agent = give(m, 0, 'Double Agent');
+    const curse = give(m, 1, 'Curse');
+    must(m.dispatch({ type: 'play', player: 0, cardId: agent, params: { category: 'sabotage' } }));
+    expect(m.viewFor(0).me.calls).toEqual([
+      { card: 'Double Agent', category: 'sabotage', outcome: 'pending', shown: null },
+    ]);
+    must(m.dispatch({ type: 'play', player: 1, cardId: curse, params: { target: 0 } }));
+    expect(m.viewFor(0).me.calls[0]).toMatchObject({ outcome: 'hit', shown: 'Curse' });
+  });
+
+  it('Double Agent records a miss with the card that was shown', () => {
+    const m = setup();
+    const agent = give(m, 0, 'Double Agent');
+    const all = give(m, 1, 'All In');
+    must(m.dispatch({ type: 'play', player: 0, cardId: agent, params: { category: 'sabotage' } }));
+    must(m.dispatch({ type: 'play', player: 1, cardId: all }));
+    expect(m.viewFor(0).me.calls[0]).toMatchObject({ outcome: 'miss', shown: 'All In' });
+  });
+
+  it('your own cards do not settle your Double Agent, and an unsettled one expires at the round end', () => {
+    const m = setup();
+    const agent = give(m, 0, 'Double Agent');
+    must(m.dispatch({ type: 'play', player: 0, cardId: agent, params: { category: 'tempo' } }));
+    must(m.dispatch({ type: 'pass', player: 1 }));
+    m.state.active = 0;
+    m.state.actionsLeft = 1;
+    const ot = give(m, 0, 'Overtime');
+    must(m.dispatch({ type: 'play', player: 0, cardId: ot }));
+    expect(m.viewFor(0).me.calls[0].outcome).toBe('pending');
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    must(m.dispatch({ type: 'pass', player: 1 }));
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    expect(m.state.lastResult?.calls[0][0]).toMatchObject({ card: 'Double Agent', outcome: 'expired', shown: null });
+  });
+
+  it('Fortune is pending until the round is scored, then records the total it was judged on', () => {
+    const m = setup();
+    setDice(m, 0, [3, 3, 3]);
+    setDice(m, 1, [6, 6, 6]);
+    m.state.target = 10;
+    const id = give(m, 1, 'Fortune');
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    must(m.dispatch({ type: 'play', player: 1, cardId: id, params: { call: 'below' } }));
+    expect(m.viewFor(1).me.calls).toEqual([{ card: 'Fortune', call: 'below', outcome: 'pending', oppTotal: null }]);
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    must(m.dispatch({ type: 'pass', player: 1 }));
+    expect(m.state.lastResult?.calls[1]).toEqual([{ card: 'Fortune', call: 'below', outcome: 'hit', oppTotal: 9 }]);
+    expect(m.state.lastResult?.rewards[1]).toBe(1);
+  });
+
+  it('Fortune is judged on the total after a Fate Swap, and a wrong call is a miss', () => {
+    const m = setup();
+    setDice(m, 0, [3, 3, 3]);
+    setDice(m, 1, [6, 6, 6]);
+    m.state.target = 10;
+    m.state.fateSwaps = 1;
+    const id = give(m, 1, 'Fortune');
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    // Scored totals are swapped, so the opponent of player 1 counts as 18 and "below" is wrong.
+    must(m.dispatch({ type: 'play', player: 1, cardId: id, params: { call: 'below' } }));
+    must(m.dispatch({ type: 'pass', player: 0 }));
+    must(m.dispatch({ type: 'pass', player: 1 }));
+    expect(m.state.lastResult?.calls[1]).toEqual([{ card: 'Fortune', call: 'below', outcome: 'miss', oppTotal: 18 }]);
+    expect(m.state.lastResult?.rewards[1]).toBe(0);
+  });
+
+  it('your view holds only your own calls, and calls start empty every round', () => {
+    const m = setup();
+    setDice(m, 1, [6, 4, 2]);
+    const read = give(m, 0, 'Read');
+    must(m.dispatch({ type: 'play', player: 0, cardId: read, params: { target: 1, guess: 4 } }));
+    expect(m.viewFor(1).me.calls).toEqual([]);
+    expect(JSON.stringify(m.viewFor(1))).not.toMatch(/"guess"|"Read"/);
+    expect(m.viewFor(0).opponent).not.toHaveProperty('calls');
+    m.state.phase = 'betweenRounds';
+    must(m.dispatch({ type: 'nextRound' }));
+    expect(m.viewFor(0).me.calls).toEqual([]);
+  });
+});
+
 // ------------------------------------------------------------ hidden info
 
 describe('hidden information', () => {

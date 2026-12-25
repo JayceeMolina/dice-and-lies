@@ -10,10 +10,11 @@ import type { GameApi } from './game';
 import type { Shot } from './text';
 import { guideIsOpen, toggleGuide } from './guide';
 import { avatarSprite, categorySprite, glassSprite } from './sprites';
-import { odds, type FeedEntry } from './text';
+import { callNote, odds, settledCalls, type FeedEntry } from './text';
+import { say } from './announce';
 import { DRINK_MS } from '../table3d/layout';
 import type { Picker, Pickers } from '../table3d/scene';
-import { noteCardOrigin, setTable3d, stageFor, table3dBroken, table3dEnabled } from '../table3d/stage';
+import { announceCall, noteCardOrigin, setTable3d, stageFor, table3dBroken, table3dEnabled } from '../table3d/stage';
 import { sound } from '../audio/engine';
 import { cuesFor, type Heard } from '../audio/cues';
 import { soundPanel } from '../audio/panel';
@@ -107,6 +108,7 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
   });
   ctx.three = stage !== null;
   soundStep(ctx, shot);
+  callStep(ctx);
 
   // The hand scrolls sideways on a phone. A redraw must not throw it back to the first card.
   const scrolled = Array.from(root.querySelectorAll<HTMLElement>('.cards'), (el) => el.scrollLeft);
@@ -214,6 +216,33 @@ function soundStep(ctx: Ctx, shot: Shot | null): void {
   for (const c of result.cues) {
     const pattern = buzzFor(c.cue);
     if (pattern && (c.side === undefined || c.side === 'me')) buzz(pattern, sound.effectsAudible);
+  }
+}
+
+/** What each of your calls this round had on the last screen, so a change can be told from a call that was already settled. */
+let seenCalls: Map<string, string> | null = null;
+let seenCallsGame: unknown = null;
+
+/**
+ * Tells you the moment a Read or Double Agent is settled, or Fortune once the round is scored: a caption on the 3D table,
+ * a short sound and a line for screen readers. The chips beside your dice show the same thing and stay after the caption is gone.
+ * Only your own calls are in your view, so nothing here can give away the opponent's.
+ */
+function callStep(ctx: Ctx): void {
+  const { v, game } = ctx;
+  const key = (i: number) => `${matchEpoch}-${v.round}-${i}`;
+  // The first screen of a game only notes what is already there. A page opened mid-round must not replay old news.
+  const first = seenCalls === null || seenCallsGame !== game;
+  const settled = first ? [] : settledCalls(seenCalls!, key, v.me.calls);
+  seenCallsGame = game;
+  seenCalls = new Map(v.me.calls.map((c, i) => [key(i), c.outcome]));
+  for (const i of settled) {
+    const call = v.me.calls[i];
+    const note = callNote(call, v.target);
+    if (note.tone === 'wait') continue;
+    announceCall(note.short, note.tone);
+    say(`${note.title}. ${note.detail}`);
+    sound.play(note.tone === 'hit' ? 'callHit' : note.tone === 'miss' ? 'callMiss' : 'pass', 0.35);
   }
 }
 
@@ -380,6 +409,25 @@ function totalLine(ctx: Ctx): HTMLElement {
   );
 }
 
+/** Your Read, Double Agent and Fortune this round: waiting, or how they went. The opponent's are not in your view. */
+function callsList(ctx: Ctx): HTMLElement | null {
+  const { v } = ctx;
+  if (v.me.calls.length === 0) return null;
+  return h(
+    'ul',
+    { class: 'calls', label: 'Your calls this round' },
+    ...v.me.calls.map((c, i) => {
+      const n = callNote(c, v.target);
+      return h(
+        'li',
+        { class: `call ${n.tone}`, data: { key: `call-${matchEpoch}-${v.round}-${i}`, enter: 'pop', val: c.outcome, bump: n.tone === 'miss' ? 'shake' : 'bump' } },
+        h('strong', {}, n.title),
+        h('span', {}, n.detail),
+      );
+    }),
+  );
+}
+
 function mine(ctx: Ctx): HTMLElement {
   const { ui, v } = ctx;
   const m = v.me;
@@ -396,6 +444,7 @@ function mine(ctx: Ctx): HTMLElement {
     ctx.three ? notesLine(m, true) : null,
     h('div', { class: ctx.three ? 'dice sr' : 'dice' }, ...m.dice.map((d, i) => slot(d, i, m, true))),
     totalLine(ctx),
+    callsList(ctx),
     rerollBox(ctx),
     m.faceDown.length > 0
       ? h(
@@ -1015,6 +1064,19 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
       h('td', { class: 'final' }, r.finalDistances[p]),
     );
   const names = (cards: Card[]) => (cards.length > 0 ? cards.map((c) => c.name).join(', ') : 'none');
+  // Every call from the round, both players', now that the dice are out and nothing can be given away.
+  const them = ctx.you === 0 ? 1 : 0;
+  const callItems = ([ctx.you, them] as PlayerId[]).flatMap((p) =>
+    r.calls[p].map((c, i) => {
+      const n = callNote(c, ctx.v.target, p === ctx.you ? 'you' : 'them');
+      return h(
+        'li',
+        { class: `call ${n.tone}`, data: { key: `rcall-${matchEpoch}-${ctx.v.round}-${p}-${i}`, enter: 'rise' } },
+        h('strong', {}, `${p === ctx.you ? ctx.myName : ctx.oppName}: ${n.title}`),
+        h('span', {}, n.detail),
+      );
+    }),
+  );
   return h(
     'div',
     { class: 'status result', data: { key: `result-${ctx.v.round}`, enter: 'rise' } },
@@ -1025,6 +1087,7 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
       h('tbody', {}, row(ctx.myName, ctx.you), row(ctx.oppName, ctx.you === 0 ? 1 : 0)),
     ),
     r.totals[0] !== r.scoredTotals[0] ? h('p', { class: 'muted' }, 'Fate Swap: the two totals traded places before scoring.') : null,
+    callItems.length > 0 ? h('ul', { class: 'calls scored', label: 'Read, Double Agent and Fortune this round' }, ...callItems) : null,
     h('p', { class: 'muted' }, `Still face down: you had ${names(r.revealedFaceDown[0])}; opponent had ${names(r.revealedFaceDown[1])}.`),
   );
 }

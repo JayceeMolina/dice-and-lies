@@ -103,7 +103,17 @@ A defender sees only their own dice as targets of an attack, never which of the 
 
 ## On the table
 
-So nobody loses track of what just happened, a rail on the left of the board lists recent events for both players, newest first (on narrow screens it becomes a strip above the board). Each card is named **after it has taken effect**, so an attack stays unnamed while its target is still deciding. If a flipped defense answered it, that defense is named too. The list never shows dice, values, guesses, calls, targets, Read results or what is still face down. It also shows passes, face-down sets, a free reroll of the visible die, a Double Agent that guessed right, and which cards came back into each player's pile at the start of a round (by name, since they were already shown when played).
+So nobody loses track of what just happened, a rail on the left of the board lists recent events for both players, newest first (on narrow screens it becomes a strip above the board). Each card is named **after it has taken effect**, so an attack stays unnamed while its target is still deciding. If a flipped defense answered it, that defense is named too. The list never shows dice, values, guesses, calls, targets, Read results or what is still face down (your own calls are told to you alone, see below). It also shows passes, face-down sets, a free reroll of the visible die, a Double Agent that guessed right, and which cards came back into each player's pile at the start of a round (by name, since they were already shown when played).
+
+## Your calls
+
+Read, Double Agent and Fortune are calls, and the game tells you how each one went. Only you are told while the round is on:
+
+- **Read** is settled the moment it takes effect. A hit means that opposing die really is the number you named, a miss means it is not, so a Read also tells you something about that die. If a Nullify cancels it, you are told it was blocked and you learn nothing.
+- **Double Agent** waits. It is settled when your opponent next reveals a card, face up or by flipping a defense. You see which card it was and whether its category matched. A hit draws you a card. If they show no card before the round ends, it expires.
+- **Fortune** waits until the round is scored. Then it shows the opponent's total as it counted (after any Fate Swap) and whether your call was right.
+
+Each call is listed in your seat, waiting or settled, and when one settles a caption appears on the table and a short sound plays, for you only. Your opponent never sees your calls during the round. The only public trace is the existing "draw" entry when a Double Agent hits. When the round is scored, the result panel lists every call from both players and how it went.
 
 ## Scoring and Drink Roulette
 
