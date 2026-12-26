@@ -321,27 +321,82 @@ button.emote-item.busy { opacity: .45; filter: grayscale(.6); }
 @media (min-width: 56rem) { body:not(.guide-open) .layout { grid-template-columns: 17rem minmax(0, 1fr); } }
 @media (min-width: 90rem) { body.guide-open .layout { grid-template-columns: 17rem minmax(0, 1fr); } }
 
-/* On the table: what just happened, newest first. Names only, never dice, values or guesses. */
-.feed { text-align: left; background: var(--panel); border: 3px solid var(--ink); border-radius: 14px; padding: .9rem; box-shadow: 0 5px 0 var(--ink), inset 0 0 0 2px var(--edge); }
-.feed h2 { font-size: 1.25rem; margin-bottom: .6rem; color: var(--amber); }
-.feed ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
-.entry { display: grid; gap: .1rem; padding: .45rem .7rem .5rem; background: #2c1a42; border: 2px solid var(--ink); border-left: 6px solid var(--mint); border-radius: 6px; font-size: .95rem; color: var(--muted); }
-.entry.by-them { border-left-color: var(--cranberry); }
-.entry .who { font-size: .85rem; color: var(--mint); }
-.entry.by-them .who { color: #ffb3c1; }
-.entry .name { color: var(--text); font-size: 1.15rem; }
-.entry .cat { color: var(--cat); font-size: .85rem; }
-.entry .what { color: var(--text); }
-.entry em { font-style: normal; color: var(--amber); font-size: .88rem; }
-.entry .back { display: inline-block; width: 1rem; height: 1.4rem; margin-right: .4rem; vertical-align: middle; }
-.entry.newest { background: #3d2560; }
-.entry.newest .name { font-size: 1.35rem; }
-/* Rail mode: stays in view while the page scrolls, and scrolls on its own if it gets long. */
-@media (min-width: 56rem) { body:not(.guide-open) .feed { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; } }
-@media (min-width: 90rem) { body.guide-open .feed { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; } }
-/* Strip mode: one line of entries that scrolls sideways, newest first. */
-@media (max-width: 55.99rem) { .feed ol { display: flex; overflow-x: auto; padding-bottom: .4rem; } .entry { flex: 0 0 13rem; } }
-@media (min-width: 56rem) and (max-width: 89.99rem) { body.guide-open .feed ol { display: flex; overflow-x: auto; padding-bottom: .4rem; } body.guide-open .entry { flex: 0 0 13rem; } }
+/*
+ * On the table: what just happened, newest first. Names only, never dice, values or guesses.
+ * It is a strip of tab paper, the kind with holes down both edges that a bar's till prints on:
+ * a tall strip with a torn end in the rail, a short tape above the board when there is no room.
+ * Who did it is the colour of the ink (and always the name too). A card's category is marker pen
+ * under its name, not a border.
+ */
+.feed {
+  --paper: #d9d0e6; --type: #231736; --soft: #54436e; --mine: #08574a; --theirs: #9c1a35; --rule: rgba(38, 26, 59, .3);
+  --hole-v: linear-gradient(to bottom, transparent 4px, var(--ink) 4px 10px, transparent 10px);
+  --hole-h: linear-gradient(to right, transparent 4px, var(--ink) 4px 10px, transparent 10px);
+  --perf-v: repeating-linear-gradient(to bottom, var(--rule) 0 3px, transparent 3px 6px);
+  --perf-h: repeating-linear-gradient(to right, var(--rule) 0 3px, transparent 3px 6px);
+  position: relative; text-align: left; color: var(--type); padding: .95rem 2rem 1.3rem;
+  background-color: var(--paper); background-repeat: repeat-y;
+  background-image: var(--hole-v), var(--hole-v), var(--perf-v), var(--perf-v);
+  background-size: 6px 14px, 6px 14px, 2px 100%, 2px 100%;
+  background-position: .6rem .5rem, calc(100% - .6rem) .5rem, 1.5rem 0, calc(100% - 1.5rem) 0;
+  filter: drop-shadow(0 5px 0 var(--ink));
+}
+/* The torn end of the paper. */
+.feed::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 11px; background: var(--paper);
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 22px 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 22px 100%;
+}
+.feed h2 { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; margin: 0 0 .1rem; padding-bottom: .45rem; border-bottom: 2px dashed var(--rule); font: 400 1.7rem/1 var(--pixel); color: var(--type); }
+.feed h2 .no { font-size: 1.05rem; color: var(--soft); white-space: nowrap; }
+.feed > p { margin: .6rem 0 0; color: var(--soft); }
+.feed ol { list-style: none; margin: 0; padding: 0; }
+.entry { padding: .55rem 0 .6rem; border-bottom: 2px dashed var(--rule); font-size: .95rem; line-height: 1.3; color: var(--type); }
+.entry:last-child { border-bottom: 0; padding-bottom: .15rem; }
+.entry:not(.says) { display: grid; justify-items: start; gap: .05rem; }
+.entry .who { font: 400 1.1rem/1.1 var(--pixel); color: var(--mine); }
+.entry.by-them .who { color: var(--theirs); }
+.entry .name {
+  margin: .05rem 0 0 -.25rem; padding: 0 .25rem; font: 400 1.55rem/1.15 var(--pixel); color: var(--type);
+  background-image: linear-gradient(transparent 20%, var(--cat) 20% 92%, transparent 92%);
+  background-image: linear-gradient(transparent 20%, color-mix(in srgb, var(--cat) 80%, transparent) 20% 92%, transparent 92%);
+  background-repeat: no-repeat; background-size: 100% 100%;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.entry.newest .name { font-size: 2.1rem; }
+.entry .cat { font-size: .85rem; color: var(--soft); }
+.entry .what { color: var(--type); }
+/* A blocked card is struck off the tab and stamped. */
+.entry.struck .name { text-decoration: line-through; text-decoration-thickness: 3px; }
+.entry em { margin-top: .3rem; padding: 0 .4rem; border: 2px solid var(--theirs); color: var(--theirs); font: 400 1rem/1.25 var(--pixel); transform: rotate(-2deg); }
+.entry .back { display: inline-block; width: .9rem; height: 1.25rem; margin-right: .4rem; vertical-align: middle; border-radius: 2px; box-shadow: none; }
+/* Rail mode: stays in view while the page scrolls, and the lines scroll on their own if they get long. */
+.feed ol { max-height: calc(100vh - 9.5rem); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--soft) transparent; }
+@media (min-width: 56rem) { body:not(.guide-open) .feed { position: sticky; top: 1rem; } }
+@media (min-width: 90rem) { body.guide-open .feed { position: sticky; top: 1rem; } }
+/* Tape mode: no room for a rail, so the same paper lies across the top: holes along both long edges, one row of lines, newest first at the left. */
+@media (max-width: 55.99rem) {
+  .feed { padding: 1.45rem .9rem 1.4rem; background-repeat: repeat-x; background-image: var(--hole-h), var(--hole-h), var(--perf-h), var(--perf-h); background-size: 14px 6px, 14px 6px, 100% 2px, 100% 2px; background-position: .5rem .45rem, .5rem calc(100% - .45rem), 0 1.1rem, 0 calc(100% - 1.1rem); }
+  .feed::after { display: none; }
+  .feed h2 { font-size: 1.45rem; padding-bottom: .3rem; }
+  .feed ol { display: flex; max-height: none; overflow-x: auto; overflow-y: hidden; padding-bottom: .3rem; }
+  .entry { flex: 0 0 12.5rem; padding: .4rem .9rem .45rem; border-bottom: 0; border-right: 2px dashed var(--rule); }
+  .entry:first-child { padding-left: 0; }
+  .entry:last-child { border-right: 0; padding-bottom: .45rem; }
+  .entry .name { font-size: 1.35rem; }
+  .entry.newest .name { font-size: 1.6rem; }
+}
+@media (min-width: 56rem) and (max-width: 89.99rem) {
+  body.guide-open .feed { padding: 1.45rem .9rem 1.4rem; background-repeat: repeat-x; background-image: var(--hole-h), var(--hole-h), var(--perf-h), var(--perf-h); background-size: 14px 6px, 14px 6px, 100% 2px, 100% 2px; background-position: .5rem .45rem, .5rem calc(100% - .45rem), 0 1.1rem, 0 calc(100% - 1.1rem); }
+  body.guide-open .feed::after { display: none; }
+  body.guide-open .feed h2 { font-size: 1.45rem; padding-bottom: .3rem; }
+  body.guide-open .feed ol { display: flex; max-height: none; overflow-x: auto; overflow-y: hidden; padding-bottom: .3rem; }
+  body.guide-open .entry { flex: 0 0 12.5rem; padding: .4rem .9rem .45rem; border-bottom: 0; border-right: 2px dashed var(--rule); }
+  body.guide-open .entry:first-child { padding-left: 0; }
+  body.guide-open .entry:last-child { border-right: 0; padding-bottom: .45rem; }
+  body.guide-open .entry .name { font-size: 1.35rem; }
+  body.guide-open .entry.newest .name { font-size: 1.6rem; }
+}
 
 @media (max-width: 30rem) {
   .table { padding: .6rem; }
@@ -416,13 +471,14 @@ button, .card, .field, summary { touch-action: manipulation; }
   .tools button:not(.card), .tools .snd-toggle { min-height: 2.5rem; padding: .25rem .6rem; font-size: 1rem; box-shadow: 0 3px 0 var(--ink); }
   .room-chip { font-size: 1rem; padding: .1rem .5rem; }
 
-  /* What happened last: a thin strip of chips. */
-  .feed { padding: .4rem .55rem .5rem; border-radius: 10px; box-shadow: 0 3px 0 var(--ink), inset 0 0 0 2px var(--edge); }
-  .feed h2 { margin: 0 0 .25rem; font-size: 1rem; }
-  .feed > p { margin: 0; font-size: .9rem; }
-  .feed ol { display: flex; overflow-x: auto; gap: .4rem; padding-bottom: .25rem; }
-  .entry { flex: 0 0 10rem; padding: .25rem .5rem .3rem; font-size: .85rem; border-left-width: 5px; }
-  .entry .name, .entry.newest .name { font-size: 1.05rem; }
+  /* What happened last: the same tape, a little tighter. */
+  .feed { padding: 1.4rem .6rem 1.3rem; }
+  .feed h2 { font-size: 1.3rem; }
+  .feed h2 .no { font-size: .95rem; }
+  .feed > p { font-size: .9rem; }
+  .entry { flex-basis: 10.5rem; padding: .35rem .7rem .4rem; font-size: .88rem; }
+  .entry .name { font-size: 1.25rem; }
+  .entry.newest .name { font-size: 1.45rem; }
 
   /* Seats: names, tolerance and a line of facts, in less room. */
   .felt { gap: .5rem; padding: .5rem; margin: 5px; border-radius: 16px; box-shadow: 0 0 0 5px var(--wood), 0 0 0 8px var(--ink), 0 8px 0 8px #0c0613, inset 0 0 30px var(--felt-dark); }
@@ -515,13 +571,16 @@ button, .card, .field, summary { touch-action: manipulation; }
   body.in-game .tools button:not(.card), body.in-game .tools .snd-toggle { min-height: 2.5rem; padding: .1rem .55rem; font-size: .95rem; }
   body.in-game .table { flex: 1 1 auto; min-height: 0; display: flex; padding-top: .35rem; padding-bottom: max(.45rem, env(safe-area-inset-bottom)); max-width: none; margin: 0; width: 100%; }
   body.in-game .layout { flex: 1 1 auto; min-height: 0; width: 100%; grid-template-rows: auto minmax(0, 1fr); gap: .35rem; align-items: stretch; }
-  body.in-game .feed { padding: .15rem .4rem .2rem; border-radius: 8px; box-shadow: 0 2px 0 var(--ink), inset 0 0 0 2px var(--edge); }
+  body.in-game .feed { padding: .2rem .6rem; background-image: none; filter: drop-shadow(0 2px 0 var(--ink)); }
   body.in-game .feed h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  body.in-game .feed > p { font-size: .85rem; }
-  body.in-game .feed ol { gap: .3rem; padding-bottom: .15rem; }
-  body.in-game .entry { display: flex; align-items: baseline; gap: .4rem; flex: 0 0 auto; padding: .1rem .5rem .15rem; white-space: nowrap; }
-  body.in-game .entry .name, body.in-game .entry.newest .name { font-size: .95rem; }
+  body.in-game .feed > p { margin: 0; font-size: .85rem; }
+  body.in-game .feed ol { padding-bottom: 0; }
+  body.in-game .entry { display: flex; align-items: baseline; gap: .4rem; flex: 0 0 auto; padding: .1rem .7rem; font-size: .9rem; white-space: nowrap; }
+  body.in-game .entry:first-child { padding-left: 0; }
+  body.in-game .entry .name, body.in-game .entry.newest .name { margin: 0; font-size: 1.05rem; }
+  body.in-game .entry .who { font-size: 1rem; }
   body.in-game .entry .cat { display: none; }
+  body.in-game .entry em { margin: 0; font-size: .85rem; transform: none; }
   body.in-game .entry .back { height: 1rem; width: .75rem; margin-right: .2rem; }
   body.in-game .felt { min-height: 0; margin: 4px; padding: .4rem; border-radius: 12px; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: .5rem; grid-template-rows: minmax(0, 1fr); box-shadow: 0 0 0 4px var(--wood), 0 0 0 6px var(--ink), inset 0 0 24px var(--felt-dark); }
   body.in-game .stage { grid-column: 1; grid-row: 1; order: 0; height: 100%; aspect-ratio: auto; min-height: 0; max-height: none; }
@@ -550,10 +609,14 @@ button, .card, .field, summary { touch-action: manipulation; }
 .result tr.won th::before { content: ""; display: inline-block; width: .55rem; height: .55rem; margin-right: .45rem; background: var(--amber); border: 2px solid var(--ink); transform: rotate(45deg); }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* Feed: a new entry slides in with a glow in its card's colour. The others glide down (motion.ts). */
-  .entry.fresh { animation: entry-in .5s cubic-bezier(.2, 1.1, .3, 1) both, entry-glow 1.2s ease-out; }
-  @keyframes entry-in { from { opacity: 0; transform: translateX(-1.5rem) scale(.96); } to { opacity: 1; transform: none; } }
-  @keyframes entry-glow { 0% { box-shadow: 0 0 0 0 var(--cat, var(--amber)); background: #6a4797; } 100% { box-shadow: 0 0 0 .8rem transparent; background: #3d2560; } }
+  /* Feed: a new line is printed in, a step at a time, and then the marker goes over its name. The others glide down (motion.ts). */
+  .entry.fresh { animation: print-down .6s steps(9, end) both; }
+  .entry.fresh .name { animation: marker .45s steps(8, end) .45s both; }
+  @keyframes print-down { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+  @keyframes print-across { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  @keyframes marker { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
+  @media (max-width: 55.99rem) { .entry.fresh { animation-name: print-across; } }
+  @media (min-width: 56rem) and (max-width: 89.99rem) { body.guide-open .entry.fresh { animation-name: print-across; } }
 
   /* Guide: slides in from the edge, and out again. */
   .guide:not([hidden]) { animation: guide-in .28s cubic-bezier(.2, .9, .25, 1) both; }

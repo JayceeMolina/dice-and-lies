@@ -1125,14 +1125,17 @@ function feedLine(ctx: Ctx, e: FeedEntry, newest: boolean, fresh: boolean): HTML
   const who = h('span', { class: 'who' }, mineEntry ? ctx.myName : ctx.oppName);
   // Older entries glide down to make room when a new one arrives at the top.
   const data = { key: `e${e.id}`, flip: '' };
-  const note = (text: string): HTMLElement => h('li', { class: base, data }, who, h('span', { class: 'what' }, text));
+  // A plain sentence: "Mara passed". The space keeps it readable when the styling is off and for a screen reader.
+  const note = (text: string): HTMLElement => h('li', { class: `${base} says`, data }, who, ' ', h('span', { class: 'what' }, text));
 
   switch (e.kind) {
     case 'card': {
       const def = CARD_DEFS[e.card!];
+      // A card that was blocked is struck off the tab. One that was redirected still happened, just somewhere else.
+      const struck = !!e.answeredBy && e.answeredBy !== 'Redirect';
       return h(
         'li',
-        { class: `${base} ${def.category}`, title: `${e.card}: ${def.text}`, data },
+        { class: `${base} ${def.category}${struck ? ' struck' : ''}`, title: `${e.card}: ${def.text}`, data },
         who,
         h('b', { class: 'name' }, e.card),
         h('span', { class: 'cat' }, CATEGORY_LABELS[def.category]),
@@ -1140,7 +1143,7 @@ function feedLine(ctx: Ctx, e: FeedEntry, newest: boolean, fresh: boolean): HTML
       );
     }
     case 'faceDown':
-      return h('li', { class: base, data }, who, h('span', { class: 'what' }, h('span', { class: 'back' }), 'set a card face down'));
+      return h('li', { class: `${base} says`, data }, who, ' ', h('span', { class: 'what' }, h('span', { class: 'back' }), 'set a card face down'));
     case 'pass':
       return note('passed');
     case 'reroll':
@@ -1165,7 +1168,7 @@ function table(ctx: Ctx): HTMLElement {
   return h(
     'section',
     { class: 'feed', label: 'On the table', live: true },
-    h('h2', {}, 'On the table'),
+    h('h2', {}, 'On the table', h('span', { class: 'no' }, `Round ${ctx.v.round}`)),
     entries.length === 0
       ? h('p', { class: 'muted' }, 'Nothing played yet this round.')
       : h('ol', {}, ...entries.map((e, i) => feedLine(ctx, e, i === 0, animate && i === 0))),
