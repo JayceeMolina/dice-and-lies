@@ -5,6 +5,7 @@ import { GRACE_MS } from '../net/protocol';
 import { buzz, buzzFor } from './device';
 import { recallShot, rememberShot } from './api';
 import { CATEGORY_LABELS, inputsFor } from './cardInputs';
+import { clockLook } from './clock';
 import { h, type Child } from './dom';
 import type { GameApi } from './game';
 import type { Shot } from './text';
@@ -779,8 +780,23 @@ function targetChip(ctx: Ctx): HTMLElement {
   return h('span', { class: 'tgt', label: `Target ${ctx.v.target}` }, `Target ${ctx.v.target}`);
 }
 
-function timer(): HTMLElement {
-  return h('div', { class: 'timer', id: 'timer' }, h('i'), h('span', { class: 'secs' }));
+/**
+ * The turn-clock bar. It is made already at the right level and colour: the page is rebuilt on every redraw, and
+ * a bar that started full would flash full after each click until the ticker (main.ts) set it.
+ */
+function timer(game: GameApi): HTMLElement {
+  const fill = h('i');
+  const secs = h('span', { class: 'secs' });
+  const box = h('div', { class: 'timer', id: 'timer' }, fill, secs);
+  const left = game.msLeft();
+  if (left !== null && game.span > 0) {
+    const look = clockLook(left, game.span);
+    fill.style.width = `${look.pct}%`;
+    secs.textContent = look.secs;
+    box.classList.toggle('low', look.low);
+    box.classList.toggle('held', game.online?.hold != null || game.online?.offline === true);
+  }
+  return box;
 }
 
 function responseBody(ctx: Ctx, r: Respond): Child[] {
@@ -804,7 +820,7 @@ function responseBody(ctx: Ctx, r: Respond): Child[] {
   return [
     h('p', {}, targetChip(ctx), `${ctx.oppName} played an offensive card.`),
     h('p', { class: 'muted' }, 'Flip a defense that fits, or let it through.'),
-    timer(),
+    timer(ctx.game),
     h('div', { class: 'btns' }, ...buttons),
   ];
 }
@@ -831,7 +847,7 @@ function status(ctx: Ctx): HTMLElement {
             `Your turn, ${left} ${left === 1 ? 'action' : 'actions'} left (turn ${v.turnsTaken[ctx.you] + 1} of ${v.turnCap}). `,
             h('span', { class: v.me.jammed ? '' : 'hint' }, options),
           ),
-          timer(),
+          timer(ctx.game),
           h('div', { class: 'btns' }, passButton(ctx)),
         );
       } else {

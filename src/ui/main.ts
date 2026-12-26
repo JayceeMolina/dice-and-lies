@@ -1,5 +1,6 @@
 import { Game } from './game';
 import type { GameApi } from './game';
+import { clockLook } from './clock';
 import { emoteKey, emotesAreOpen, closeEmotes, syncEmotes } from './emotes';
 import { guideIsOpen, mountGuide, toggleGuide } from './guide';
 import { LOW_TIME_BUZZ, buzz, keepAwake } from './device';
@@ -26,8 +27,7 @@ let ui = freshUi();
 let info: ServerInfo | null = null;
 const lobby: LobbyState = { info: null, message: '', busy: false, rejoin: null, invite: null };
 const BASE_TITLE = document.title;
-/** The clock bar turns red with this long left, and buzzes once with this long left. */
-const LOW_TIME_MS = 15_000;
+/** The clock bar turns red with 15 s left (LOW_TIME_MS in clock.ts), and buzzes once with this long left. */
 const BUZZ_AT_MS = 10_000;
 
 /** Keeps the countdown bar moving without redrawing the whole screen. */
@@ -37,17 +37,18 @@ const tick = (): void => {
   const game: GameApi | null = mode.kind === 'lobby' ? null : mode.game;
   const left = game?.msLeft() ?? null;
   if (bar && game && left !== null && game.span > 0) {
-    bar.style.width = `${Math.max(0, Math.min(100, (left / game.span) * 100))}%`;
+    const look = clockLook(left, game.span);
+    bar.style.width = `${look.pct}%`;
     const held = game.online?.hold != null || game.online?.offline === true;
     const box = bar.parentElement;
     box?.classList.toggle('held', held);
     // The bar only exists while it is your move. In the last 15 seconds it turns red and counts the seconds,
     // and at 10 a short buzz tells you, once.
-    const low = left <= LOW_TIME_MS;
+    const low = look.low;
     box?.classList.toggle('low', low);
     const secs = box?.querySelector('.secs');
     if (secs) {
-      const text = low ? `${Math.ceil(left / 1000)}s` : '';
+      const text = look.secs;
       // Each second that counts down gives a small tick of its own.
       if (text !== secs.textContent) {
         secs.textContent = text;
