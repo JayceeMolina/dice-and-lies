@@ -600,7 +600,7 @@ button, .card, .field, summary { touch-action: manipulation; }
 /* ------------------------------------------------------------------ movement
    The page is rebuilt on every redraw, so what arrives, moves or changes is played from src/ui/motion.ts. This is the rest:
    things that run on their own. Nothing here is needed to play, and all of it is off when the system asks for less motion. */
-.timer i { transition: width .12s linear; }
+/* No transition on the clock bar: it is ticked ten times a second, so it moves smoothly anyway, and a transition would animate any bar that is built a little off. */
 .confetti { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
 .confetti i { position: absolute; left: 50%; top: 36%; border: 2px solid var(--ink); }
 .sting { position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 50% 45%, transparent 30%, rgba(232, 69, 107, .6) 100%); }
