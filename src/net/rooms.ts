@@ -3,6 +3,16 @@ import { Match } from '../engine/match';
 import { SecureRng } from '../engine/rng';
 import { MatchTimer } from '../engine/timers';
 import type { PlayerId, Result } from '../engine/types';
+import {
+  CHEER_BURST,
+  CHEER_CLINK_MS,
+  CHEER_DECLINED_MS,
+  CHEER_GAP_MS,
+  CHEER_OFFER_MS,
+  CHEER_WINDOW_MS,
+  cleanCheer,
+  type CheerState,
+} from './cheer';
 import { EMOTES, EMOTE_BURST, EMOTE_GAP_MS, EMOTE_WINDOW_MS, cleanEmote, type EmoteSlot } from './emotes';
 import { FeedTracker } from './feed';
 import {
@@ -57,6 +67,8 @@ interface Seat {
   emote: { slot: EmoteSlot; until: number } | null;
   /** When this player recently started an emote, for the limit on how often they may. */
   emoteTimes: number[];
+  /** When this player recently raised a glass, for the limit on how often they may. */
+  cheerTimes: number[];
 }
 
 interface Room {
@@ -77,6 +89,10 @@ interface Room {
   lastActive: number;
   /** Counts the emotes made in this room, so each one has a number of its own. */
   emoteCount: number;
+  /** The toast going on now, if any, and when it runs out. */
+  cheer: { state: CheerState; until: number } | null;
+  cheerTimer: ReturnType<typeof setTimeout> | undefined;
+  cheerCount: number;
 }
 
 export interface RoomsOptions {
@@ -137,7 +153,7 @@ export class Rooms {
     const now = this.now();
     this.rooms.set(code, {
       code,
-      seats: [{ token, profile, sinks: new Set(), emote: null, emoteTimes: [] }, null],
+      seats: [{ token, profile, sinks: new Set(), emote: null, emoteTimes: [], cheerTimes: [] }, null],
       match: null,
       clock: null,
       tracker: new FeedTracker(),
@@ -149,6 +165,9 @@ export class Rooms {
       createdAt: now,
       lastActive: now,
       emoteCount: 0,
+      cheer: null,
+      cheerTimer: undefined,
+      cheerCount: 0,
     });
     return { ok: true, code, token, seat: 0 };
   }
@@ -159,7 +178,7 @@ export class Rooms {
     // The same answer for "no such room" and "full", so codes cannot be probed.
     if (!room || room.seats[1]) return { ok: false, error: 'No open game with that code.' };
     const token = newToken();
-    room.seats[1] = { token, profile, sinks: new Set(), emote: null, emoteTimes: [] };
+    room.seats[1] = { token, profile, sinks: new Set(), emote: null, emoteTimes: [], cheerTimes: [] };
     room.lastActive = this.now();
     this.startMatch(room);
     this.broadcast(room);
@@ -207,7 +226,11 @@ export class Rooms {
       const gone = room.seats[seat];
       gone?.sinks.delete(sink);
       // A gesture held up by someone whose connection dropped is lowered, so it cannot stay up for ever.
-      if (gone && gone.sinks.size === 0) gone.emote = null;
+      if (gone && gone.sinks.size === 0) {
+        gone.emote = null;
+        // A glass raised by someone who dropped is put down, so it cannot hang there for ever.
+        if (room.cheer?.state.phase === 'offer' && room.cheer.state.from === seat) this.dropCheer(room);
+      }
       room.lastActive = this.now();
       if (this.rooms.get(room.code) !== room) return;
       this.reviewClock(room);
@@ -271,6 +294,80 @@ export class Rooms {
     room.lastActive = now;
     this.broadcast(room);
     return { ok: true };
+  }
+
+  /**
+   * The toast: raise a glass (`offer`) and take it down again (`cancel`), or answer someone else's (`accept`, `decline`).
+   * Like an emote it only changes what the two screens show. Only the seat that offered can cancel, only the other seat
+   * can answer, and only the move name is read from what the client sent.
+   */
+  cheer(rawCode: unknown, token: unknown, raw: unknown): Outcome {
+    const found = this.find(rawCode, token);
+    if (!found) return { ok: false, error: 'This game is no longer available.' };
+    const { room, seat } = found;
+    if (!room.match || !room.seats[1]) return { ok: false, error: 'Waiting for an opponent to join.' };
+    const move = cleanCheer(raw);
+    if (move === undefined) return { ok: false, error: 'That toast was not understood.' };
+    const now = this.now();
+    const live = this.cheerOf(room);
+
+    if (move === 'offer') {
+      const phase = room.match.state.phase;
+      if (phase === 'roulette' || phase === 'matchOver') return { ok: false, error: 'Not while a shot is being poured.' };
+      if (live) return { ok: false, error: 'A toast is already going.' };
+      const mine = room.seats[seat]!;
+      const recent = mine.cheerTimes.filter((t) => now - t < CHEER_WINDOW_MS);
+      const last = recent[recent.length - 1];
+      if (recent.length >= CHEER_BURST || (last !== undefined && now - last < CHEER_GAP_MS)) {
+        mine.cheerTimes = recent;
+        return { ok: false, error: 'Easy on the toasts.' };
+      }
+      recent.push(now);
+      mine.cheerTimes = recent;
+      this.setCheer(room, { from: seat, n: ++room.cheerCount, phase: 'offer' }, CHEER_OFFER_MS);
+      room.lastActive = now;
+      this.broadcast(room);
+      return { ok: true };
+    }
+
+    if (!live || live.phase !== 'offer') return { ok: false, error: 'That toast is over.' };
+    if (move === 'cancel') {
+      if (live.from !== seat) return { ok: false, error: 'Only the one who raised the glass can put it down.' };
+      this.dropCheer(room);
+    } else {
+      if (live.from === seat) return { ok: false, error: 'Wait for your opponent to answer.' };
+      if (move === 'accept') this.setCheer(room, { ...live, phase: 'clink' }, CHEER_CLINK_MS);
+      else this.setCheer(room, { ...live, phase: 'declined' }, CHEER_DECLINED_MS);
+    }
+    room.lastActive = now;
+    this.broadcast(room);
+    return { ok: true };
+  }
+
+  /** The toast that is going on now. One that ran its time is not shown to anyone, whoever joins or reconnects. */
+  private cheerOf(room: Room): CheerState | null {
+    const c = room.cheer;
+    return c && c.until > this.now() ? c.state : null;
+  }
+
+  /** Starts (or moves on) the toast, and arranges for everyone to be told when it runs out. */
+  private setCheer(room: Room, state: CheerState, ms: number): void {
+    clearTimeout(room.cheerTimer);
+    room.cheer = { state, until: this.now() + ms };
+    const timer = setTimeout(() => {
+      if (this.rooms.get(room.code) !== room || !room.cheer || room.cheer.state !== state) return;
+      room.cheer = null;
+      this.broadcast(room);
+    }, ms + 25);
+    (timer as { unref?: () => void }).unref?.();
+    room.cheerTimer = timer;
+  }
+
+  /** Ends the toast with no word to anyone. The caller broadcasts. */
+  private dropCheer(room: Room): void {
+    clearTimeout(room.cheerTimer);
+    room.cheerTimer = undefined;
+    room.cheer = null;
   }
 
   /** "I am ready for the next round" (or the rematch). The match moves on when both are. */
@@ -337,6 +434,7 @@ export class Rooms {
     room.stallKey = '';
     room.ready = [false, false];
     for (const s of room.seats) if (s) s.emote = null;
+    this.dropCheer(room);
     const match = this.makeMatch();
     room.match = match;
     room.tracker = new FeedTracker(room.tracker.lastShotId);
@@ -354,6 +452,7 @@ export class Rooms {
     const match = room.match;
     if (!match) return;
     if (result?.ok) room.tracker.absorb(result.events, match.state.round);
+    if (match.state.phase === 'matchOver') this.dropCheer(room);
     room.lastActive = this.now();
     room.clock?.sync();
     this.reviewClock(room);
@@ -462,6 +561,7 @@ export class Rooms {
       peers: [this.peer(room, 0), this.peer(room, 1)],
       ready: [...room.ready],
       emotes: [this.emoteOf(room, 0), this.emoteOf(room, 1)],
+      cheer: this.cheerOf(room),
     };
     return { type: 'state', state };
   }
@@ -498,6 +598,7 @@ export class Rooms {
   private close(room: Room, reason: string): void {
     room.clock?.stop();
     clearTimeout(room.stall);
+    this.dropCheer(room);
     this.releaseHold(room, false);
     this.rooms.delete(room.code);
     const text = JSON.stringify({ type: 'closed', reason } satisfies ServerMessage);

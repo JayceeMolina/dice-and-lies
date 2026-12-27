@@ -10,11 +10,15 @@
  */
 import * as THREE from 'three';
 import type { CardCategory, CardName } from '../engine/types';
-import { EMOTES, type EmoteId, type EmoteSlot } from '../net/emotes';
+import type { CheerPhase } from '../net/cheer';
+import { EMOTES, bubbleOf, type EmoteId, type EmoteMood, type EmoteSlot } from '../net/emotes';
 import { avatarColors } from '../ui/sprites';
 import { buildBar } from './bar';
 import { bodyMove, emoteFrame, lowerAt, type EmoteRun } from './emotes';
+import { CLINK_AT, CLINK_POINT, HOLD_AT, SIP_AT, TOAST_MS, toastPose } from './cheer';
 import { createHand, type HandRig } from './hands';
+import { createPuffs } from './puffs';
+import { FLICK_AT, MOUTH, smokeLook } from './smoke';
 import {
   CAMERA,
   CARD_H,
@@ -127,6 +131,8 @@ export interface TableInput {
   pickers: Pickers;
   /** The gesture each side is making. A side that is hidden (muted) is null. */
   emotes: Record<'me' | 'opp', EmoteSlot | null>;
+  /** The toast going on, with `from` the side that raised a glass. Null when there is none. */
+  cheer: { n: number; from: 'me' | 'opp'; phase: CheerPhase } | null;
 }
 
 export interface TableScene {
@@ -135,6 +141,8 @@ export interface TableScene {
   noteCardOrigin(card: CardName, clientX: number, clientY: number): void;
   /** True when neither of your hands is busy with the game (throwing dice, carrying a card, lifting a glass). */
   handsFree(): boolean;
+  /** True when your main hand is free, which is all a toast needs (it is the hand that holds the glass). */
+  mainFree(): boolean;
   resize(): void;
   dispose(): void;
 }
@@ -146,8 +154,12 @@ export interface TableOptions {
   onLost: () => void;
   /** A short caption for a card that was just played. It is only for show, the feed says the same in words. */
   onToast: (text: string, category: CardCategory, side: 'me' | 'opp') => void;
-  /** A body gesture shows its words in a bubble over the player who made it. */
-  onBubble: (side: 'me' | 'opp', id: EmoteId, ms: number) => void;
+  /** Words in a bubble over a player: a body gesture's, or "Cheers!". */
+  onBubble: (side: 'me' | 'opp', text: string, mood: EmoteMood, ms: number) => void;
+  /** Something happened that has a sound: the lighter's flick, the glasses touching, a sip. */
+  onBeat: (beat: 'flick' | 'clink' | 'sip', side: 'me' | 'opp') => void;
+  /** Your raised glass was put down because the game needed your hand. The page takes the offer back. */
+  onToastLost: (side: 'me' | 'opp', n: number) => void;
   /** A gesture is no longer being shown: it ran its time, was lowered, or the game needed the hands. */
   onEmoteEnd: (side: 'me' | 'opp', n: number) => void;
 }
@@ -512,6 +524,12 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     return s;
   });
 
+  // ---- smoke and sparks, for the cigarette and for glasses touching
+  const puffs = createPuffs(scene, keep);
+  const puffDebt: Record<Side, { exhale: number; wisp: number }> = { me: { exhale: 0, wisp: 0 }, opp: { exhale: 0, wisp: 0 } };
+  const emberTmp = new THREE.Vector3();
+  let lastPuffAt = 0;
+
   /** Where the arm of one hand joins the body, in world space. The opponent's shoulders are on the cut-out. */
   const shoulderTmp = new THREE.Vector3();
   function shoulderOf(side: Side, kind: 'main' | 'off'): Vec3 {
@@ -545,10 +563,12 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     /** A body gesture of the cut-out. */
     body: { id: EmoteId; n: number; start: number; ms: number } | null;
     timer: ReturnType<typeof setTimeout> | undefined;
+    /** The lighter's click has been heard for this gesture. */
+    flicked: boolean;
   }
   const gestures: Record<Side, Gesture> = {
-    me: { run: null, seen: null, body: null, timer: undefined },
-    opp: { run: null, seen: null, body: null, timer: undefined },
+    me: { run: null, seen: null, body: null, timer: undefined, flicked: false },
+    opp: { run: null, seen: null, body: null, timer: undefined, flicked: false },
   };
   const motion = () => !options.reducedMotion;
   /** True while the cut-out is off its usual spot because of a body gesture, so it is put back afterwards. */
@@ -592,12 +612,13 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       const from = { main: seatPose(side, hands[side].main.cur), off: seatPose(side, hands[side].off.cur) };
       const run: EmoteRun = { id: slot.id, n: slot.n, start: now(), stop: null, from, side };
       g.run = run;
+      g.flicked = false;
       const at = lowerAt(run);
       if (at !== null) g.timer = setTimeout(() => lowerGesture(side, slot.n), Math.max(0, at - now()));
     } else {
       g.body = { id: slot.id, n: slot.n, start: now(), ms: def.ms };
       g.timer = setTimeout(() => lowerGesture(side, slot.n), def.ms);
-      options.onBubble(side, slot.id, def.ms);
+      options.onBubble(side, bubbleOf(slot.id), def.mood, def.ms);
     }
     schedule();
   }
@@ -1016,6 +1037,22 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       }
     }
 
+    // a toast: the glasses and the hands holding them
+    if (stepToast(t)) busy = true;
+
+    // the smoking gesture: how far the lighter, the cigarette and the smoke have got
+    const smoking: Record<Side, ReturnType<typeof smokeLook> | null> = { me: null, opp: null };
+    for (const side of SIDES) {
+      const run = gestures[side].run;
+      if (run?.id === 'smoke' && !hands[side].main.track && !hands[side].off.track) {
+        smoking[side] = smokeLook(Math.max(0, Math.min(t, run.stop ?? t) - run.start), motion());
+        if (!gestures[side].flicked && t - run.start >= FLICK_AT) {
+          gestures[side].flicked = true;
+          options.onBeat('flick', side);
+        }
+      }
+    }
+
     // hands
     const gestureOver: Record<Side, boolean> = { me: false, opp: false };
     for (const side of SIDES) {
@@ -1024,6 +1061,9 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
         let pose: HandPose;
         const gesture = gestures[side].run;
         const shown = gesture && !ctl.track ? emoteFrame(gesture, kind, t, motion()) : null;
+        const look = smoking[side];
+        if (kind === 'main') ctl.rig.props.cigarette(look !== null, look?.ember, look?.glow);
+        else ctl.rig.props.lighter(look !== null && motion(), look?.flame);
         if (ctl.track) {
           const ms = t - ctl.track.start;
           const run = Math.min(Math.max(ms, 0), ctl.track.dur);
@@ -1058,6 +1098,36 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
         endGesture(side, n);
       }
     }
+
+    // smoke: from the mouth when breathing out, and a thin curl from the glowing end
+    const puffMs = lastPuffAt === 0 ? 16 : Math.min(100, t - lastPuffAt);
+    lastPuffAt = t;
+    for (const side of SIDES) {
+      const look = smoking[side];
+      if (!look || !motion()) continue;
+      const debt = puffDebt[side];
+      debt.exhale += (look.exhale * puffMs) / 1000;
+      debt.wisp += (look.wisp * puffMs) / 1000;
+      // Smoke goes away from whoever breathes it out: down the table from you, towards you from the cut-out.
+      const away = side === 'me' ? -1 : 1;
+      const mouth = MOUTH[side];
+      const r = () => Math.random() - 0.5;
+      while (debt.exhale >= 1) {
+        debt.exhale -= 1;
+        const drift = Math.random() * (puffMs / 1000);
+        puffs.smoke(
+          [mouth[0] + r() * 0.14, mouth[1] + r() * 0.1, mouth[2] + away * (0.05 + drift * 1.2)],
+          [r() * 0.55, 0.18 + Math.random() * 0.3, away * (0.9 + Math.random() * 0.8)],
+          { from: 0.26, to: 1.2, life: 2 + Math.random() * 0.8, peak: 0.55 },
+        );
+      }
+      while (debt.wisp >= 1) {
+        debt.wisp -= 1;
+        hands[side].main.rig.props.emberWorld(emberTmp);
+        puffs.smoke([emberTmp.x, emberTmp.y + 0.05, emberTmp.z], [r() * 0.12, 0.34 + Math.random() * 0.12, r() * 0.12], { from: 0.08, to: 0.36, life: 1.3 + Math.random() * 0.5, peak: 0.42 });
+      }
+    }
+    if (puffs.step(puffMs)) busy = true;
 
     // the other side's hand glides into its fan
     for (let i = 0; i < fan.length; i++) {
@@ -1175,6 +1245,12 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       setGlass(side, index, true);
       return;
     }
+    // A toast that side was in is over: the shot comes first.
+    const raised = toast?.parts[side];
+    if (raised) {
+      toastTaken(raised);
+      endPart(raised, true);
+    }
     drink = { side, index, start };
     glasses[side][index].drunk = false;
     const spot = glassSpots(side)[index];
@@ -1183,6 +1259,215 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     // The track clock starts now, so a shot that is already under way carries on from where it is.
     if (ctl.track) ctl.track.start = start;
     schedule();
+  }
+
+  // ---- the toast: one player raises a glass, the other raises theirs, and the two touch
+  /** One player's part in it: their main hand, and the glass that was next in their row. */
+  interface ToastPart {
+    side: Side;
+    index: number;
+    spot: Vec3;
+    /** `offer`: coming up and waiting. `clink`: the whole toast. `back`: put down again, unanswered. */
+    mode: 'offer' | 'clink' | 'back';
+    /** When the mode began, and how far into the timeline it was then. */
+    start: number;
+    local0: number;
+    /** The hand's movement, so that it is known when the game has taken the hand for something else. */
+    track: HandCtl['track'];
+    cheered: boolean;
+    sipped: boolean;
+  }
+  interface Toast {
+    n: number;
+    from: Side;
+    phase: CheerPhase;
+    parts: Partial<Record<Side, ToastPart>>;
+    /** The raised glass could not come up yet because the hand was busy with the game. */
+    wanting: boolean;
+    /** When the glasses start to come together, once it has been accepted. */
+    clinkAt: number | null;
+    touched: boolean;
+  }
+  let toast: Toast | null = null;
+  let toastKey = '';
+
+  function toastLocal(part: ToastPart, t: number): number {
+    if (part.mode === 'offer') return Math.min(HOLD_AT, part.local0 + Math.max(0, t - part.start));
+    if (part.mode === 'back') return Math.max(0, part.local0 - Math.max(0, t - part.start));
+    return Math.max(part.local0, t - part.start);
+  }
+
+  /** The glass and hand of a part now. A glass held out for an answer sways a little, as a held glass does. */
+  function toastOf(part: ToastPart, t: number) {
+    const local = toastLocal(part, t);
+    const pose = toastPose(part.side, part.spot, local);
+    if (part.mode === 'offer' && local >= HOLD_AT) {
+      const bob = Math.sin(t * 0.0032) * 0.03;
+      pose.hand = { ...pose.hand, pos: [pose.hand.pos[0], pose.hand.pos[1] + bob, pose.hand.pos[2]] };
+      pose.glass = [pose.glass[0], pose.glass[1] + bob, pose.glass[2]];
+    }
+    return { pose, local };
+  }
+
+  function holdsGlass(side: Side, index: number): boolean {
+    return toast?.parts[side]?.index === index;
+  }
+
+  function retrack(part: ToastPart) {
+    const ctl = hands[part.side].main;
+    runHand(ctl, Infinity, () => toastOf(part, now()).pose.hand);
+    part.track = ctl.track;
+  }
+
+  /** The hand takes hold of the next glass in the row. Not if the hand is busy with the game, or there is no glass left. */
+  function startPart(side: Side, mode: 'offer' | 'clink', start: number, local0: number): ToastPart | null {
+    if (!toast || options.reducedMotion || hands[side].main.track) return null;
+    const losses = lastSnap ? lastSnap[side].losses : 0;
+    const index = Math.min(GLASS_COUNT - 1, losses);
+    const g = glasses[side][index];
+    if (!g || g.drunk || losses >= GLASS_COUNT || (drink && drink.side === side)) return null;
+    const part: ToastPart = { side, index, spot: glassSpots(side)[index], mode, start, local0, track: null, cheered: false, sipped: false };
+    toast.parts[side] = part;
+    retrack(part);
+    return part;
+  }
+
+  /** The glass goes back in its place, upright and full, and the hand is let go (unless the game already has it). */
+  function endPart(part: ToastPart, taken: boolean) {
+    if (toast?.parts[part.side] === part) delete toast.parts[part.side];
+    const ctl = hands[part.side].main;
+    if (!taken && ctl.track === part.track) ctl.track = null;
+    if (!(drink && drink.side === part.side && drink.index === part.index)) setGlass(part.side, part.index, false);
+    schedule();
+  }
+
+  function goBack(part: ToastPart) {
+    const t = now();
+    part.local0 = toastLocal(part, t);
+    part.mode = 'back';
+    part.start = t;
+    retrack(part);
+    schedule();
+  }
+
+  function dropToast() {
+    if (!toast) return;
+    for (const part of Object.values(toast.parts)) if (part) endPart(part, false);
+    toast = null;
+  }
+
+  /** The player is told their raised glass came down because the game needed the hand. */
+  function toastTaken(part: ToastPart) {
+    if (toast && toast.from === part.side && part.mode === 'offer' && toast.phase === 'offer') options.onToastLost(part.side, toast.n);
+  }
+
+  function startClink() {
+    if (!toast) return;
+    const t = now();
+    const raised = toast.parts[toast.from];
+    // The glasses meet once the raised one has come all the way up, however quickly the answer came.
+    const ready = raised && raised.mode === 'offer' ? raised.start + (HOLD_AT - raised.local0) : t;
+    toast.clinkAt = Math.max(t, ready);
+    toast.wanting = false;
+    const other_ = other(toast.from);
+    if (!toast.parts[other_]) startPart(other_, 'clink', toast.clinkAt, 0);
+    if (!toast.parts[toast.from]) startPart(toast.from, 'clink', toast.clinkAt, 0);
+    schedule();
+  }
+
+  /** Follows what the page says about the toast. A new number is a new toast; the phase says what it has come to. */
+  function syncToast(c: TableInput['cheer']) {
+    const key = c ? `${c.n}:${c.from}:${c.phase}` : '';
+    if (key === toastKey) return;
+    toastKey = key;
+    if (options.reducedMotion) {
+      // No glasses move, but the words still show.
+      if (c?.phase === 'clink') for (const side of SIDES) options.onBubble(side, 'Cheers!', 'friendly', 1900);
+      else if (c?.phase === 'declined') options.onBubble(other(c.from), 'Not now', 'neutral', 1800);
+      return;
+    }
+    if (!c) {
+      // A raised glass nobody answered comes down. A toast that is under way carries on to its end.
+      if (toast) {
+        toast.wanting = false;
+        for (const part of Object.values(toast.parts)) if (part?.mode === 'offer') goBack(part);
+      }
+      return;
+    }
+    if (!toast || toast.n !== c.n) {
+      dropToast();
+      toast = { n: c.n, from: c.from, phase: c.phase, parts: {}, wanting: false, clinkAt: null, touched: false };
+    }
+    toast.phase = c.phase;
+    if (c.phase === 'offer') {
+      toast.wanting = true;
+    } else if (c.phase === 'clink') {
+      startClink();
+    } else {
+      toast.wanting = false;
+      for (const part of Object.values(toast.parts)) if (part?.mode === 'offer') goBack(part);
+      options.onBubble(other(c.from), 'Not now', 'neutral', 1800);
+    }
+    schedule();
+  }
+
+  /** Moves the glasses along. Returns true while there is anything to draw. */
+  function stepToast(t: number): boolean {
+    const tt = toast;
+    if (!tt) return false;
+    if (tt.wanting && !tt.parts[tt.from] && startPart(tt.from, 'offer', t, 0)) tt.wanting = false;
+    for (const part of Object.values(tt.parts)) {
+      if (!part) continue;
+      // The game has the hands first: if it took this one, the glass goes back and the toast is off for this side.
+      if (hands[part.side].main.track !== part.track) {
+        toastTaken(part);
+        endPart(part, true);
+        continue;
+      }
+      if (part.mode === 'offer' && tt.clinkAt !== null && t >= tt.clinkAt) {
+        part.mode = 'clink';
+        part.start = tt.clinkAt;
+        part.local0 = HOLD_AT;
+        retrack(part);
+      }
+      const { pose, local } = toastOf(part, t);
+      const g = glasses[part.side][part.index];
+      g.group.position.set(pose.glass[0], pose.glass[1], pose.glass[2]);
+      g.group.rotation.set(pose.tilt, part.side === 'opp' ? Math.PI : 0, 0, 'YXZ');
+      const level = Math.max(0.001, pose.liquid);
+      g.liquid.scale.y = level;
+      g.liquid.position.y = 0.04 + (liquidH * level) / 2;
+      if (part.mode === 'clink') {
+        if (!part.cheered && local >= CLINK_AT) {
+          part.cheered = true;
+          options.onBubble(part.side, 'Cheers!', 'friendly', 1900);
+        }
+        if (!part.sipped && local >= SIP_AT) {
+          part.sipped = true;
+          options.onBeat('sip', part.side);
+        }
+        if (local >= TOAST_MS) {
+          endPart(part, false);
+          continue;
+        }
+      } else if (part.mode === 'back' && local <= 0) {
+        endPart(part, false);
+        continue;
+      }
+    }
+    const parts = Object.values(tt.parts).filter((p): p is ToastPart => !!p);
+    // The touch, once: when every glass that is coming has got there. A spark between two, and the camera feels it.
+    if (tt.clinkAt !== null && !tt.touched) {
+      const coming = parts.filter((p) => p.mode === 'clink');
+      if (coming.length > 0 && coming.every((p) => toastLocal(p, t) >= CLINK_AT)) {
+        tt.touched = true;
+        if (coming.length === 2) puffs.spark(CLINK_POINT, 0.6);
+        options.onBeat('clink', coming[0].side);
+        impact(0.01);
+      }
+    }
+    if (parts.length === 0 && !tt.wanting && tt.phase !== 'offer') toast = null;
+    return parts.length > 0 || tt.wanting;
   }
 
   // ---- keeping the scene in step with the game
@@ -1441,6 +1726,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     }
 
     syncGestures(input.emotes);
+    syncToast(input.cheer);
 
     pickers = input.pickers;
     lastRound = snap.round;
@@ -1580,7 +1866,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       const lastIndex = Math.min(GLASS_COUNT - 1, Math.max(0, losses - 1));
       list.forEach((g, i) => {
         const wantDrunk = i < losses;
-        const animating = drink?.side === side && drink.index === i;
+        const animating = (drink?.side === side && drink.index === i) || holdsGlass(side, i);
         if (animating) return;
         if (isNewShot && i === lastIndex) return;
         if (g.drunk !== wantDrunk || (!wantDrunk && !g.drunk && g.group.rotation.z !== 0)) setGlass(side, i, wantDrunk);
@@ -1600,6 +1886,9 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   }
 
   function resetMatch() {
+    dropToast();
+    toastKey = '';
+    puffs.clear();
     ko = null;
     drink = null;
     standeeGroup.rotation.x = 0;
@@ -1653,6 +1942,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       origin = { card, x, y, t: now() };
     },
     handsFree: () => handsFree('me'),
+    mainFree: () => !hands.me.main.track,
     resize,
     dispose() {
       disposed = true;

@@ -1,6 +1,7 @@
 import { CATEGORIES } from '../engine/cards';
 import type { Action, CardParams, MatchView, PlayerId } from '../engine/types';
 import type { FeedEntry, Shot } from '../ui/text';
+import type { CheerState } from './cheer';
 import type { EmoteSlot } from './emotes';
 
 /**
@@ -49,6 +50,8 @@ export interface ServerState {
   ready: [boolean, boolean];
   /** The gesture each seat is making right now, if any. Only for show: nothing in the match depends on it. */
   emotes: [EmoteSlot | null, EmoteSlot | null];
+  /** The toast going on now: who raised a glass, and whether it waits for an answer, is clinking, or was turned down. Only for show. */
+  cheer: CheerState | null;
 }
 
 export type ServerMessage =

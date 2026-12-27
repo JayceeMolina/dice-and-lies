@@ -5,7 +5,8 @@
  * here and is moved into each new page rather than rebuilt.
  */
 import type { CardCategory, CardName, MatchView, PlayerId } from '../engine/types';
-import { bubbleOf, EMOTES, type EmoteId, type EmoteSlot } from '../net/emotes';
+import type { CheerState } from '../net/cheer';
+import type { EmoteMood, EmoteSlot } from '../net/emotes';
 import type { FeedEntry, Shot } from '../ui/text';
 import { reducedMotion } from '../ui/motion';
 import { eventsOf, snapshotOf } from './layout';
@@ -148,14 +149,31 @@ export function handsFree(): boolean {
   return scene?.handsFree() ?? false;
 }
 
-/** The words of a body gesture, in a bubble by the player who made it. They last as long as the gesture does. */
-function bubble(side: 'me' | 'opp', id: EmoteId, ms: number): void {
-  const text = bubbleOf(id);
+let beat: ((which: 'flick' | 'clink' | 'sip', side: 'me' | 'opp') => void) | null = null;
+let toastLost: ((side: 'me' | 'opp', n: number) => void) | null = null;
+
+/** Called at the moments that have a sound: the lighter's click, the glasses touching, a sip. */
+export function whenBeat(callback: (which: 'flick' | 'clink' | 'sip', side: 'me' | 'opp') => void): void {
+  beat = callback;
+}
+
+/** Called when a raised glass was put down because the game needed the hand. The page takes the offer back. */
+export function whenToastLost(callback: (side: 'me' | 'opp', n: number) => void): void {
+  toastLost = callback;
+}
+
+/** True when your main hand is free to hold a glass. */
+export function mainHandFree(): boolean {
+  return scene?.mainFree() ?? false;
+}
+
+/** The words of a body gesture, or "Cheers!", in a bubble by the player who said them. They last as long as the gesture does. */
+function bubble(side: 'me' | 'opp', text: string, mood: EmoteMood, ms: number): void {
   if (!bubbles || !text) return;
   // One bubble a side: a new one replaces the old.
   for (const old of Array.from(bubbles.querySelectorAll(`.bubble.${side}`))) old.remove();
   const b = document.createElement('div');
-  b.className = `bubble ${side} ${EMOTES[id].mood}`;
+  b.className = `bubble ${side} ${mood}`;
   b.textContent = text;
   bubbles.append(b);
   if (reducedMotion() || typeof b.animate !== 'function') {
@@ -197,6 +215,8 @@ async function load(): Promise<void> {
       onLost: fail,
       onToast: toast,
       onBubble: bubble,
+      onBeat: (which, side) => beat?.(which, side),
+      onToastLost: (side, n) => queueMicrotask(() => toastLost?.(side, n)),
       // Told after the current redraw, never in the middle of one, because the page redraws when it hears this.
       onEmoteEnd: (side, n) => queueMicrotask(() => emoteEnded?.(side, n)),
     });
@@ -228,6 +248,8 @@ export interface StageInput {
   pickers: Pickers;
   /** The gesture each seat is making, by seat. */
   emotes: [EmoteSlot | null, EmoteSlot | null];
+  /** The toast going on, if any. */
+  cheer: CheerState | null;
 }
 
 /**
@@ -247,6 +269,7 @@ export function stageFor(input: StageInput): HTMLElement | null {
     events: eventsOf(input.feed, input.you, input.shot, input.shotElapsed),
     pickers: input.pickers,
     emotes: { me: input.emotes[input.you], opp: hideTheirs ? null : input.emotes[input.you === 0 ? 1 : 0] },
+    cheer: input.cheer ? { n: input.cheer.n, from: input.cheer.from === input.you ? 'me' : 'opp', phase: input.cheer.phase } : null,
   });
   return element;
 }

@@ -428,3 +428,19 @@ export function lidCanvas(): HTMLCanvasElement {
   g.fillRect(0, 0, 4, 32);
   return c;
 }
+
+/** A round puff of smoke, drawn in big pixels. White, so it can be tinted and faded. */
+export function puffCanvas(): HTMLCanvasElement {
+  const [c, g] = canvas(16, 16);
+  const rng = new Rng(0x5a0c3);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5);
+      const edge = 6.4 + (rng.next() - 0.5) * 2.6;
+      if (d > edge) continue;
+      g.fillStyle = d > edge - 1.8 ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.95)';
+      g.fillRect(x, y, 1, 1);
+    }
+  }
+  return c;
+}

@@ -5,9 +5,22 @@
  * one number (how closed the fist is), and they take their skin and sleeve colours from the player's avatar.
  */
 import * as THREE from 'three';
-import { HAND_FLOOR, TABLE, type HandKind, type HandPose, type Vec3 } from './layout';
+import { HAND_FLOOR, HAND_SCALE, TABLE, type HandKind, type HandPose, type Vec3 } from './layout';
+import { CIG_EMBER, CIG_FILTER, FLAME_AT } from './smoke';
+import { flameCanvas, glowCanvas, texture } from './textures';
+
+/** What a hand can hold. Each is hidden until asked for, and is fixed to the hand so it moves with it. */
+export interface HandProps {
+  /** Puts a cigarette between the fingers. `ember` is how far its end has caught (0 to 1), `glow` how brightly it burns. */
+  cigarette(on: boolean, ember?: number, glow?: number): void;
+  /** Puts a lighter in the fist. `flame` is the size of its flame, 0 for none. */
+  lighter(on: boolean, flame?: number): void;
+  /** Where the end of the cigarette is in the world, as of the last `apply`. */
+  emberWorld(out: THREE.Vector3): THREE.Vector3;
+}
 
 export interface HandRig {
+  props: HandProps;
   group: THREE.Group;
   /** Poses the hand, and stretches the sleeve from its wrist to `shoulder` (world space). */
   apply(pose: HandPose, shoulder: Vec3): void;
@@ -52,7 +65,7 @@ export function createHand(kind: HandKind, keep: Keep): HandRig {
   outer.add(root);
   const hand = new THREE.Group();
   // A little bigger than life, so the fingers read in a small picture.
-  hand.scale.setScalar(1.3);
+  hand.scale.setScalar(HAND_SCALE);
   root.add(hand);
 
   // Palm, then wrist, cuff and sleeve running back towards the player.
@@ -116,7 +129,75 @@ export function createHand(kind: HandKind, keep: Keep): HandRig {
   thumbBase.add(thumbTip);
   hand.add(thumbBase);
 
+
+  // ---- things to hold. Fixed to the hand, so they follow every turn of the wrist.
+  const bare = (w: number, h: number, d: number, mat: THREE.Material): THREE.Mesh => {
+    const m = new THREE.Mesh(keep(new THREE.BoxGeometry(w, h, d)), mat);
+    return m;
+  };
+  const paper = keep(new THREE.MeshLambertMaterial({ color: 0xf6ecd2, emissive: 0x2a2418 }));
+  const filterMat = keep(new THREE.MeshLambertMaterial({ color: 0xd9a066, emissive: 0x2a1a0c }));
+  const tipMat = keep(new THREE.MeshBasicMaterial({ color: 0x6b6575 }));
+  const cigarette = new THREE.Group();
+  const cigLen = CIG_FILTER[2] - CIG_EMBER[2];
+  const filterLen = 0.17;
+  const filterPart = bare(0.075, 0.075, filterLen, filterMat);
+  filterPart.position.set(CIG_FILTER[0], CIG_FILTER[1], CIG_FILTER[2] - filterLen / 2);
+  const stick = bare(0.07, 0.07, cigLen - filterLen - 0.06, paper);
+  stick.position.set(CIG_FILTER[0], CIG_FILTER[1], CIG_FILTER[2] - filterLen - (cigLen - filterLen - 0.06) / 2);
+  const tip = bare(0.078, 0.078, 0.07, tipMat);
+  tip.position.set(CIG_EMBER[0], CIG_EMBER[1], CIG_EMBER[2] + 0.035);
+  const emberPoint = new THREE.Object3D();
+  emberPoint.position.set(CIG_EMBER[0], CIG_EMBER[1], CIG_EMBER[2] - 0.04);
+  const glowMat = keep(new THREE.SpriteMaterial({ map: keep(texture(glowCanvas())), color: 0xff7a2e, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+  const glow = new THREE.Sprite(glowMat);
+  glow.position.copy(emberPoint.position);
+  cigarette.add(filterPart, stick, tip, emberPoint, glow);
+  cigarette.visible = false;
+  hand.add(cigarette);
+
+  const steel = keep(new THREE.MeshLambertMaterial({ color: 0x9a96ad, emissive: 0x1a1824 }));
+  const brass = keep(new THREE.MeshLambertMaterial({ color: 0xd9a63a, emissive: 0x2a1c06 }));
+  const lighter = new THREE.Group();
+  const lighterBody = part(0.27, 0.17, 0.34, steel);
+  lighterBody.position.set(0, 0.1, -0.7);
+  const lighterCap = part(0.27, 0.13, 0.08, brass);
+  lighterCap.position.set(0, 0.1, -0.9);
+  const flameMat = keep(new THREE.SpriteMaterial({ map: keep(texture(flameCanvas(), { crisp: true })), transparent: true, depthWrite: false }));
+  const flameSprite = new THREE.Sprite(flameMat);
+  flameSprite.position.set(FLAME_AT[0], FLAME_AT[1], FLAME_AT[2]);
+  const flameGlow = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: glowMat.map, color: 0xffa040, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 })));
+  flameGlow.position.copy(flameSprite.position);
+  lighter.add(lighterBody, lighterCap, flameSprite, flameGlow);
+  lighter.visible = false;
+  flameSprite.visible = false;
+  hand.add(lighter);
+  const tipOff = new THREE.Color(0x6b6575);
+  const tipOn = new THREE.Color(0xff6a2a);
+
+  const props: HandProps = {
+    cigarette(on, ember = 0, brightness = 1) {
+      cigarette.visible = on;
+      if (!on) return;
+      tipMat.color.copy(tipOff).lerp(tipOn, Math.min(1, ember));
+      glowMat.opacity = Math.min(1, ember * (0.3 + 0.3 * brightness));
+      glow.scale.setScalar(0.16 + 0.17 * brightness * ember);
+    },
+    lighter(on, flame = 0) {
+      lighter.visible = on;
+      flameSprite.visible = on && flame > 0.02;
+      if (!on) return;
+      flameSprite.scale.set(0.2 * flame, 0.3 * flame, 1);
+      flameGlow.material.opacity = 0.7 * flame;
+      flameGlow.scale.setScalar(0.5 * flame);
+    },
+    emberWorld(out) {
+      return emberPoint.getWorldPosition(out);
+    },
+  };
+
   return {
+    props,
     group: outer,
     apply(pose, shoulder) {
       // Over the table (cloth and rim) a hand never goes below the floor, so it cannot sink into the wood.

@@ -1,7 +1,7 @@
 import { Game } from './game';
 import type { GameApi } from './game';
 import { clockLook } from './clock';
-import { emoteKey, emotesAreOpen, closeEmotes, syncEmotes } from './emotes';
+import { emoteKey, emotesAreOpen, closeEmotes, syncEmotes, toastKey } from './emotes';
 import { guideIsOpen, mountGuide, toggleGuide } from './guide';
 import { LOW_TIME_BUZZ, buzz, keepAwake } from './device';
 import { createRoom, forgetGame, inviteFromAddress, inviteLink, joinRoom, lastGame, loadSession, saveSession, serverInfo, stillOpen, type ServerInfo, type Session } from './api';
@@ -222,6 +222,9 @@ window.addEventListener('keydown', (e) => {
     draw();
   } else if (e.key === 'e' || e.key === 'E') {
     emoteKey();
+  } else if (e.key === 'y' || e.key === 'Y' || e.key === 'n' || e.key === 'N') {
+    // Answers a raised glass, when there is one.
+    toastKey(e.key);
   }
 });
 window.setInterval(tick, 100);

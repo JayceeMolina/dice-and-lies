@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Match } from '../engine/match';
 import { cleanAction, cleanName, cleanProfile, cleanRoomCode } from './protocol';
+import { CHEER_BURST, CHEER_CLINK_MS, CHEER_DECLINED_MS, CHEER_GAP_MS, CHEER_OFFER_MS } from './cheer';
 import { RateLimiter } from './limits';
 import { EMPTY_ROOM_MS, GRACE_MS, MAX_TICKETS, NEXT_ROUND_STALL_MS, ROULETTE_STALL_MS, Rooms, TICKET_MS, type Sink } from './rooms';
 import type { ServerMessage, ServerState } from './protocol';
@@ -516,5 +517,173 @@ describe('emotes', () => {
     const before = JSON.stringify(lastState(r.sb).view);
     say(r, 'a', 'laugh');
     expect(JSON.stringify(lastState(r.sb).view)).toBe(before);
+  });
+});
+
+describe('toasts', () => {
+  const toast = (r: ReturnType<typeof twoPlayers>, who: 'a' | 'b', move: unknown) => r.rooms.cheer(r.code, r[who].token, { move });
+  const seen = (s: ReturnType<typeof sink>) => lastState(s).cheer;
+
+  it('shows a raised glass to both players, with the seat that raised it', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    expect(toast(r, 'a', 'offer')).toEqual({ ok: true });
+    expect(seen(r.sa)).toEqual({ from: 0, n: 1, phase: 'offer' });
+    expect(seen(r.sb)).toEqual({ from: 0, n: 1, phase: 'offer' });
+  });
+
+  it('turns into a clink when the other player accepts, and goes away on its own afterwards', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    toast(r, 'a', 'offer');
+    expect(toast(r, 'b', 'accept')).toEqual({ ok: true });
+    expect(seen(r.sa)?.phase).toBe('clink');
+    expect(seen(r.sb)?.phase).toBe('clink');
+    vi.advanceTimersByTime(CHEER_CLINK_MS + 100);
+    expect(seen(r.sa)).toBeNull();
+    expect(seen(r.sb)).toBeNull();
+  });
+
+  it('shows the answer when it is declined, then clears it', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    toast(r, 'b', 'offer');
+    expect(toast(r, 'a', 'decline').ok).toBe(true);
+    expect(seen(r.sb)).toEqual({ from: 1, n: 1, phase: 'declined' });
+    vi.advanceTimersByTime(CHEER_DECLINED_MS + 100);
+    expect(seen(r.sb)).toBeNull();
+  });
+
+  it('lets the one who raised it put it down again, and nobody else', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    toast(r, 'a', 'offer');
+    expect(toast(r, 'b', 'cancel').ok).toBe(false);
+    expect(seen(r.sb)?.phase).toBe('offer');
+    expect(toast(r, 'a', 'cancel').ok).toBe(true);
+    expect(seen(r.sa)).toBeNull();
+    expect(seen(r.sb)).toBeNull();
+  });
+
+  it('lets only the other player answer', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    toast(r, 'a', 'offer');
+    expect(toast(r, 'a', 'accept').ok).toBe(false);
+    expect(toast(r, 'a', 'decline').ok).toBe(false);
+    expect(seen(r.sa)?.phase).toBe('offer');
+  });
+
+  it('refuses an answer when there is nothing to answer, or it was answered already', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    expect(toast(r, 'b', 'accept').ok).toBe(false);
+    expect(toast(r, 'b', 'decline').ok).toBe(false);
+    toast(r, 'a', 'offer');
+    toast(r, 'b', 'accept');
+    expect(toast(r, 'b', 'decline').ok).toBe(false);
+    expect(toast(r, 'a', 'cancel').ok).toBe(false);
+    expect(seen(r.sa)?.phase).toBe('clink');
+  });
+
+  it('puts an unanswered glass down after a while, for both players', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    toast(r, 'a', 'offer');
+    vi.advanceTimersByTime(CHEER_OFFER_MS - 500);
+    expect(seen(r.sb)?.phase).toBe('offer');
+    vi.advanceTimersByTime(700);
+    expect(seen(r.sa)).toBeNull();
+    expect(seen(r.sb)).toBeNull();
+    expect(toast(r, 'b', 'accept').ok).toBe(false);
+  });
+
+  it('allows one toast at a time, and numbers each one', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    toast(r, 'a', 'offer');
+    expect(toast(r, 'b', 'offer').ok).toBe(false);
+    toast(r, 'a', 'cancel');
+    vi.advanceTimersByTime(CHEER_GAP_MS + 10);
+    expect(toast(r, 'b', 'offer').ok).toBe(true);
+    expect(seen(r.sa)).toEqual({ from: 1, n: 2, phase: 'offer' });
+  });
+
+  it('limits how fast and how often one player can raise a glass', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    expect(toast(r, 'a', 'offer').ok).toBe(true);
+    toast(r, 'a', 'cancel');
+    expect(toast(r, 'a', 'offer').ok).toBe(false);
+    let accepted = 1;
+    for (let i = 0; i < 20; i++) {
+      vi.advanceTimersByTime(CHEER_GAP_MS + 50);
+      if (toast(r, 'a', 'offer').ok) {
+        accepted++;
+        toast(r, 'a', 'cancel');
+      }
+    }
+    expect(accepted).toBeLessThanOrEqual(CHEER_BURST);
+  });
+
+  it('refuses anything that is not one of the four moves, and sends nothing a client made up', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    for (const bad of ['', 'Offer', 'offer ', '__proto__', 'constructor', 'toString', 7, {}, ['offer'], undefined]) {
+      expect(toast(r, 'a', bad).ok, String(bad)).toBe(false);
+    }
+    expect(r.rooms.cheer(r.code, r.a.token, 'offer').ok).toBe(false);
+    expect(r.rooms.cheer(r.code, r.a.token, null).ok).toBe(false);
+    r.rooms.cheer(r.code, r.a.token, { move: 'offer', from: 1, n: 99, phase: 'clink', until: 1e12 });
+    expect(seen(r.sb)).toEqual({ from: 0, n: 1, phase: 'offer' });
+  });
+
+  it('needs a real seat and an opponent', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    expect(r.rooms.cheer(r.code, 'x'.repeat(32), { move: 'offer' }).ok).toBe(false);
+    expect(r.rooms.cheer('ZZZZ', r.a.token, { move: 'offer' }).ok).toBe(false);
+    const rooms = new Rooms();
+    const a = rooms.create(alice);
+    if (!a.ok) throw new Error(a.error);
+    expect(rooms.cheer(a.code, a.token, { move: 'offer' }).ok).toBe(false);
+  });
+
+  it('puts a raised glass down when the one who raised it drops off', () => {
+    vi.useFakeTimers();
+    const rooms = new Rooms({ newMatch: () => new Match({ seed: 7 }) });
+    const a = rooms.create(alice);
+    if (!a.ok) throw new Error(a.error);
+    const b = rooms.join(a.code, bob);
+    if (!b.ok) throw new Error(b.error);
+    const sa = sink();
+    const sb = sink();
+    const stopA = rooms.attach(a.code, a.token, sa)!;
+    rooms.attach(b.code, b.token, sb);
+    rooms.cheer(a.code, a.token, { move: 'offer' });
+    expect(lastState(sb).cheer?.phase).toBe('offer');
+    stopA();
+    expect(lastState(sb).cheer).toBeNull();
+  });
+
+  it('is gone for a player who connects after it ran out', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    toast(r, 'a', 'offer');
+    toast(r, 'b', 'accept');
+    vi.advanceTimersByTime(CHEER_CLINK_MS + 100);
+    const late = sink();
+    r.rooms.attach(r.code, r.a.token, late);
+    expect(seen(late)).toBeNull();
+  });
+
+  it('never goes into the match, so it cannot change a view', () => {
+    vi.useFakeTimers();
+    const r = twoPlayers();
+    const before = [JSON.stringify(lastState(r.sa).view), JSON.stringify(lastState(r.sb).view)];
+    toast(r, 'a', 'offer');
+    toast(r, 'b', 'accept');
+    vi.advanceTimersByTime(CHEER_CLINK_MS + 100);
+    expect([JSON.stringify(lastState(r.sa).view), JSON.stringify(lastState(r.sb).view)]).toEqual(before);
   });
 });

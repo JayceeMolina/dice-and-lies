@@ -107,6 +107,7 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
     shotElapsed: shot ? shotElapsed(ui, shot, online?.room) : null,
     pickers: pickersFor(ctx),
     emotes: game.emotes,
+    cheer: game.cheer,
   });
   ctx.three = stage !== null;
   soundStep(ctx, shot);

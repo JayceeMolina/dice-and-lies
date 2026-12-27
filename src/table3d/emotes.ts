@@ -5,6 +5,7 @@
  */
 import { EMOTES, type EmoteId, type HandName } from '../net/emotes';
 import { handRest, mixPose, type HandPose, type Vec3 } from './layout';
+import { smokePose } from './smoke';
 
 /** How long the hand takes to come up into the gesture, and to go back down when it is lowered. */
 export const EMOTE_IN_MS = 420;
@@ -19,10 +20,13 @@ const smooth = (u: number) => {
  * The pose of one hand `ms` into a gesture, in your seat's terms, or null when the gesture does not use that hand.
  * With `motion` off (reduced motion) the pose holds still: the hand is raised and that is all.
  */
-export function emotePose(id: EmoteId, hand: HandName, ms: number, motion: boolean): HandPose | null {
+export function emotePose(id: EmoteId, hand: HandName, ms: number, motion: boolean, side: 'me' | 'opp' = 'me'): HandPose | null {
   if (!(EMOTES[id].hands as readonly HandName[]).includes(hand)) return null;
   const t = motion ? Math.max(0, ms) / 1000 : 0;
   switch (id) {
+    case 'smoke':
+      // The cigarette is brought to the face of whoever smokes it, so it knows whose face that is.
+      return smokePose(side, hand, ms, motion);
     case 'finger': {
       // Fist with the middle finger straight up, the back of the hand to the other player. A short jab now and then.
       const jab = motion ? Math.max(0, Math.sin(t * 4.6)) ** 4 : 0;
@@ -74,8 +78,9 @@ export interface EmoteRun {
 }
 
 /** The opponent's gesture, still in your seat's terms: forward and up from where their body is, so that it can be read. */
-export function reached(side: 'me' | 'opp' | undefined, pose: HandPose): HandPose {
-  if (side !== 'opp') return pose;
+export function reached(side: 'me' | 'opp' | undefined, pose: HandPose, id?: EmoteId): HandPose {
+  // The smoke is worked out for the opponent's own face, so it is not moved.
+  if (side !== 'opp' || id === 'smoke') return pose;
   return { ...pose, pos: [pose.pos[0] * 0.9, pose.pos[1] + 0.25, pose.pos[2] - 1.7] };
 }
 
@@ -88,7 +93,7 @@ export function emoteFrame(run: EmoteRun, hand: HandName, now: number, motion: b
   if (!(EMOTES[run.id].hands as readonly HandName[]).includes(hand)) return null;
   const rest = handRest('me', hand);
   const begin = run.from?.[hand] ?? rest;
-  const raised = (at: number): HandPose => mixPose(begin, reached(run.side, emotePose(run.id, hand, at - run.start, motion)!), motion ? smooth((at - run.start) / EMOTE_IN_MS) : 1);
+  const raised = (at: number): HandPose => mixPose(begin, reached(run.side, emotePose(run.id, hand, at - run.start, motion, run.side)!, run.id), motion ? smooth((at - run.start) / EMOTE_IN_MS) : 1);
   if (run.stop === null) return { pose: raised(now), over: false };
   // With no movement the hand simply goes back down.
   if (!motion) return { pose: rest, over: true };

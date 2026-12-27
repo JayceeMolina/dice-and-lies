@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { EMOTES, EMOTE_IDS, cleanEmote, emoteAvailable, emoteSentence, isEmoteId, isHeld, needsHands } from './emotes';
+import { EMOTES, EMOTE_IDS, WHEEL, cleanEmote, emoteAvailable, emoteSentence, isEmoteId, isHeld, needsHands, wheelDef } from './emotes';
 
 describe('the emote list', () => {
   it('has the finger, and every gesture is described', () => {
     expect(EMOTE_IDS).toContain('finger');
-    expect(EMOTE_IDS.length).toBe(10);
+    expect(EMOTE_IDS.length).toBe(11);
     for (const id of EMOTE_IDS) {
       const e = EMOTES[id];
       expect(e.label.length).toBeGreaterThan(0);
@@ -36,6 +36,28 @@ describe('the emote list', () => {
       expect(cleanEmote(bad), JSON.stringify(bad)).toBeUndefined();
     }
     expect(isEmoteId('constructor')).toBe(false);
+  });
+
+  it('has a smoke that takes both hands and lasts a set time', () => {
+    expect(EMOTES.smoke.hands).toEqual(['main', 'off']);
+    expect(isHeld('smoke')).toBe(false);
+    expect(EMOTES.smoke.ms).toBeGreaterThan(6000);
+    expect(emoteAvailable('smoke', false)).toBe('busy');
+    expect(emoteSentence('Rook', 'smoke')).toMatch(/^Rook lights a cigarette/);
+  });
+
+  it('puts every emote and the toast in the wheel once, twelve in all', () => {
+    expect(WHEEL.length).toBe(12);
+    expect(new Set(WHEEL).size).toBe(12);
+    for (const id of EMOTE_IDS) expect(WHEEL, id).toContain(id);
+    expect(WHEEL).toContain('cheer');
+    for (const id of WHEEL) expect(wheelDef(id).label.length).toBeGreaterThan(0);
+  });
+
+  it('keeps the toast out of the emotes, so it can never be sent as one', () => {
+    expect(isEmoteId('cheer')).toBe(false);
+    expect(EMOTE_IDS).not.toContain('cheer');
+    expect(cleanEmote({ id: 'cheer' })).toBeUndefined();
   });
 
   it('makes a sentence for screen readers', () => {

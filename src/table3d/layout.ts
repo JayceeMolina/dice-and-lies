@@ -424,10 +424,36 @@ export interface HandPose {
 
 export type HandKind = 'main' | 'off';
 
-const smooth = (u: number) => u * u * (3 - 2 * u);
-const clamp01 = (u: number) => Math.min(1, Math.max(0, u));
-const mix = (a: number, b: number, u: number) => a + (b - a) * u;
-const mixV = (a: Vec3, b: Vec3, u: number): Vec3 => [mix(a[0], b[0], u), mix(a[1], b[1], u), mix(a[2], b[2], u)];
+/** The hand is drawn this much bigger than life, so the fingers read in a small picture. */
+export const HAND_SCALE = 1.3;
+
+/**
+ * Where a point that is fixed to the hand (in the hand's own units, the hand pointing along -z) is in the world, for a
+ * given pose. The hand is turned by yaw, then pitch, then roll, as the 3D hand is. This is how a cigarette's glowing end
+ * can be put exactly on a flame, and a glass exactly under a hand.
+ */
+export function handPoint(pose: HandPose, local: Vec3): Vec3 {
+  const [x0, y0, z0] = [local[0] * HAND_SCALE, local[1] * HAND_SCALE, local[2] * HAND_SCALE];
+  const r = pose.roll ?? 0;
+  const x1 = x0 * Math.cos(r) - y0 * Math.sin(r);
+  const y1 = x0 * Math.sin(r) + y0 * Math.cos(r);
+  const y2 = y1 * Math.cos(pose.pitch) - z0 * Math.sin(pose.pitch);
+  const z2 = y1 * Math.sin(pose.pitch) + z0 * Math.cos(pose.pitch);
+  const x3 = x1 * Math.cos(pose.yaw) + z2 * Math.sin(pose.yaw);
+  const z3 = -x1 * Math.sin(pose.yaw) + z2 * Math.cos(pose.yaw);
+  return [pose.pos[0] + x3, pose.pos[1] + y2, pose.pos[2] + z3];
+}
+
+/** The pose that puts the hand-fixed point `local` at `target`, keeping the way the hand is turned. */
+export function handAt(target: Vec3, local: Vec3, turn: Omit<HandPose, 'pos'>): HandPose {
+  const at = handPoint({ ...turn, pos: [0, 0, 0] }, local);
+  return { ...turn, pos: [target[0] - at[0], target[1] - at[1], target[2] - at[2]] };
+}
+
+export const smooth = (u: number) => u * u * (3 - 2 * u);
+export const clamp01 = (u: number) => Math.min(1, Math.max(0, u));
+export const mix = (a: number, b: number, u: number) => a + (b - a) * u;
+export const mixV = (a: Vec3, b: Vec3, u: number): Vec3 => [mix(a[0], b[0], u), mix(a[1], b[1], u), mix(a[2], b[2], u)];
 
 /** A point on your side of the table seen from the other side: turned half way round the middle. */
 export const across = (side: 'me' | 'opp', v: Vec3): Vec3 => (side === 'me' ? v : [-v[0], v[1], -v[2]]);
@@ -481,7 +507,7 @@ export const SHOULDER_OPP: Record<HandKind, Vec3> = { main: [-0.95, 0.66, 0.1], 
 /** The lowest a hand goes over the table, so it never sinks into the cloth or the rim. */
 export const HAND_FLOOR = 0.3;
 
-interface Key {
+export interface Key {
   t: number;
   pos: Vec3;
   yaw?: number;
@@ -491,7 +517,7 @@ interface Key {
 }
 
 /** Walks through the keys with an ease between each pair. Before the first key and after the last it holds still. */
-function sampleKeys(keys: Key[], ms: number): HandPose {
+export function sampleKeys(keys: Key[], ms: number): HandPose {
   const first = keys[0];
   if (ms <= first.t) return { pos: first.pos, yaw: first.yaw ?? 0, pitch: first.pitch, curl: first.curl, roll: first.roll ?? 0 };
   for (let i = 1; i < keys.length; i++) {
@@ -668,12 +694,12 @@ export const mouthSpot = (side: 'me' | 'opp', glass: Vec3): Vec3 => (side === 'm
  * The right hand holds the glass from its right, palm to it, thumb on top, the way a right hand takes hold
  * without turning the wrist. The glasses stand in a column down the edge, so that side is always free.
  */
-const GRIP_ROLL = -Math.PI / 2;
-const gripAt = (g: Vec3, tilt: number): Vec3 => {
+export const GRIP_ROLL = -Math.PI / 2;
+export const gripAt = (g: Vec3, tilt: number): Vec3 => {
   const mid = GLASS.h * 0.6;
   return [g[0] + 0.55, g[1] + Math.cos(tilt) * mid - 0.05, g[2] + Math.sin(tilt) * mid + 0.55];
 };
-const gripPitch = (tilt: number) => 0.12 + tilt * 0.7;
+export const gripPitch = (tilt: number) => 0.12 + tilt * 0.7;
 
 export function drinkPose(side: 'me' | 'opp', glassSpot: Vec3, ms: number): DrinkPose {
   const g = across(side, glassSpot);

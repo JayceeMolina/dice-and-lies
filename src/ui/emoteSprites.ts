@@ -1,4 +1,4 @@
-import type { EmoteId } from '../net/emotes';
+import type { WheelId } from '../net/emotes';
 import { draw, type Palette } from './sprites';
 
 /**
@@ -14,6 +14,11 @@ const PALETTE: Palette = {
   r: '#e8456b',
   b: '#7fd0ff',
   k: '#160d1f',
+  a: '#f2a33a',
+  g: '#b9b0c8',
+  p: '#f6ecd2',
+  f: '#d9a066',
+  e: '#ff6a3d',
 };
 
 const THUMB_UP = [
@@ -31,7 +36,37 @@ const THUMB_UP = [
   '...ooooooo..',
 ];
 
-const GRIDS: Record<EmoteId, string[]> = {
+const GRIDS: Record<WheelId, string[]> = {
+  // A cigarette with its tip glowing and a curl of smoke going up.
+  smoke: [
+    '.........g..',
+    '........g.g.',
+    '.........g..',
+    '........g...',
+    '.........g..',
+    '........g.g.',
+    '.........g..',
+    '..........g.',
+    '.oooooooooo.',
+    '.offppppppeo',
+    '.oooooooooo.',
+    '............',
+  ],
+  // Two glasses touching at the rim, with sparks where they meet.
+  cheer: [
+    '.....yy.....',
+    '..y..yy..y..',
+    '...y.yy.y...',
+    '.oooooooooo.',
+    '.oayaooayao.',
+    '.oaaaooaaao.',
+    '.oaaaooaaao.',
+    '..oaaooaao..',
+    '..oaaooaao..',
+    '..oooooooo..',
+    '............',
+    '............',
+  ],
   // A fist with the middle finger straight up.
   finger: [
     '....ooo.....',
@@ -157,10 +192,10 @@ const GRIDS: Record<EmoteId, string[]> = {
 };
 
 /** The picture for an emote in the wheel. Decoration only: the button beside it says the name in words. */
-export function emoteSprite(id: EmoteId): SVGSVGElement {
+export function emoteSprite(id: WheelId): SVGSVGElement {
   const svg = draw(GRIDS[id], PALETTE, '');
   svg.classList.add('emote-sprite');
   return svg;
 }
 
-export const emoteGrid = (id: EmoteId): string[] => GRIDS[id];
+export const emoteGrid = (id: WheelId): string[] => GRIDS[id];

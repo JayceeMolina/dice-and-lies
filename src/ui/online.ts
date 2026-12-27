@@ -1,4 +1,5 @@
 import { type Action, type MatchView, type PlayerId, type Result } from '../engine/types';
+import type { CheerMove, CheerState } from '../net/cheer';
 import { isHeld, type EmoteId, type EmoteSlot } from '../net/emotes';
 import type { PeerInfo, ServerMessage, ServerState } from '../net/protocol';
 import { post, type Session } from './api';
@@ -265,6 +266,15 @@ export class OnlineGame implements GameApi {
   /** Gestures are only for show, so a refusal (the limit on how often, a dropped connection) is not worth a message. */
   emote(id: EmoteId | null): void {
     void post('/api/emote', { room: this.session.room, token: this.session.token, emote: { id } });
+  }
+
+  get cheer(): CheerState | null {
+    return this.state?.cheer ?? null;
+  }
+
+  /** Like gestures, a toast is only for show: a refusal (too often, the other one already answered) is not worth a message. */
+  cheerMove(move: CheerMove): void {
+    void post('/api/cheer', { room: this.session.room, token: this.session.token, cheer: { move } });
   }
 
   emoteEnded(seat: PlayerId, n: number): void {

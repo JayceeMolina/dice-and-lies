@@ -85,12 +85,20 @@ Making the game work well on a phone added no package, no permission prompt and 
 
 Emotes (the finger, thumbs, wave and the rest) add no package, no asset, no connection and no stored match data.
 
-- **Cosmetic only.** An emote never reaches the engine. It cannot change a die, a card, a clock or a score, and it is not part of the match view. The server keeps it next to the seat, not inside the match, and `ServerState.emotes` carries only `{ id, n }` for each seat: a name from a fixed list of ten and a counter.
+- **Cosmetic only.** An emote never reaches the engine. It cannot change a die, a card, a clock or a score, and it is not part of the match view. The server keeps it next to the seat, not inside the match, and `ServerState.emotes` carries only `{ id, n }` for each seat: a name from a fixed list of eleven and a counter.
 - **Checked like every other message.** `POST /api/emote` has the same same-origin, JSON, 4 KB and per-address limits as the rest. The seat comes from the secret token, never from the message. The id is rebuilt from a fixed list (`src/net/emotes.ts`, a plain `Set` lookup, so names such as `__proto__` or `constructor` are not accepted), and anything else is rejected. Lowering one is `{ "id": null }`.
 - **Limited per seat.** One emote every 500 ms and 8 every 20 seconds, with a plain error ("Easy on the emotes.") beyond that. Lowering is never limited, so nobody is stuck holding one up. An emote needs a started match with two players, is cleared when a new match starts, and is dropped when a player's last connection goes.
 - **Nothing is shown that is not already known.** A speech bubble is one of a few fixed words ("HA HA HA", "GG"), taken from the same list, never from what a player typed. There is no free text, so an emote cannot be used to send a message, a link or a name.
 - **The other player's emotes can be switched off** (the "Hide their emotes" switch). That one true/false value is kept in `localStorage` under `dal-hide-emotes`; anything other than the value the game wrote is ignored.
 - **Art and motion are our own.** The ten icons are letter grids in `src/ui/emoteSprites.ts` and the hands are the game's own blocky shapes, so no image or model is downloaded and the Content Security Policy is unchanged. The hand poses are plain functions of time and honour "reduce motion".
+
+### Cheers and Smoke
+
+- **Smoke is just another emote**: one more name in the fixed list, so it has every limit and check above. The cigarette, lighter and smoke are shapes and soft sprites drawn in code (`src/table3d/hands.ts`, `puffs.ts`, `textures.ts`); nothing is downloaded.
+- **Cheers is a small cosmetic state, never part of the match.** `POST /api/cheer` has the same same-origin, JSON, 4 KB and per-address limits as the rest. The seat comes from the secret token. The only field read is `move`, rebuilt from a fixed list (`offer`, `cancel`, `accept`, `decline`, again a plain `Set` lookup, so `__proto__` and the like are refused). `ServerState.cheer` carries only `{ from, n, phase }`: a seat number, a counter and one of three fixed words.
+- **Only the right seat can do each thing.** Only the player who raised the glass can offer or cancel, and only the other seat can accept or decline. One toast at a time; none during Drink Roulette or after the match; one per seat every two seconds and six per minute, with a plain error beyond that.
+- **It cannot hang around.** An unanswered glass expires after 15 seconds, a clink and a refusal after a few more, and the server sends the clearing update itself. A toast is cleared when a match starts or ends, when the room closes and when the offering player's last connection goes.
+- **It touches nothing else.** A toast never reaches the engine: no die, card, clock, tolerance or shot changes because of it, and nothing a player typed is shown.
 
 ## 4. Checks you can run
 

@@ -1,11 +1,12 @@
 import { Bot } from '../bot/bot';
-import { BOT_EMOTE_GAP_MS, answerEmote, holdFor, reactToRound, type BotEmote } from '../bot/emote';
+import { BOT_EMOTE_GAP_MS, answerCheer, answerEmote, holdFor, offerCheer, reactToRound, type BotEmote } from '../bot/emote';
 import { TURN_TIME_MS } from '../engine/config';
 import { Match } from '../engine/match';
 import { Rng } from '../engine/rng';
 import { MatchTimer } from '../engine/timers';
 import type { Action, GameEvent, MatchView, PlayerId, Result } from '../engine/types';
-import { isHeld, type EmoteId, type EmoteSlot } from '../net/emotes';
+import { CHEER_CLINK_MS, CHEER_DECLINED_MS, CHEER_OFFER_MS, type CheerMove, type CheerState } from '../net/cheer';
+import { EMOTES, isHeld, type EmoteId, type EmoteSlot } from '../net/emotes';
 import { FeedTracker } from '../net/feed';
 import type { PeerInfo } from '../net/protocol';
 import { shotNotice, type FeedEntry, type Shot } from './text';
@@ -62,6 +63,10 @@ export interface GameApi {
    * for the game. Gestures held up are lowered for good when it was yours.
    */
   emoteEnded(seat: PlayerId, n: number): void;
+  /** The toast going on now, if any: who raised a glass, and whether it waits for an answer, is clinking or was turned down. */
+  readonly cheer: CheerState | null;
+  /** Raise a glass or put it down again, or answer the other player's. Only for show: nothing in the match changes. */
+  cheerMove(move: CheerMove): void;
 }
 
 const BOT_MOVE_MS = 1000;
@@ -89,6 +94,9 @@ export class Game implements GameApi {
   private botNiceties!: Rng;
   private botEmoteAt = 0;
   private emoteTimers = new Set<ReturnType<typeof setTimeout>>();
+  cheer: CheerState | null = null;
+  private cheerCount = 0;
+  private cheerTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly onChange: () => void) {
     this.newMatch();
@@ -116,12 +124,75 @@ export class Game implements GameApi {
     this.clock?.stop();
     for (const t of this.emoteTimers) clearTimeout(t);
     this.emoteTimers.clear();
+    this.dropCheer();
   }
 
   emote(id: EmoteId | null): void {
     this.setEmote(YOU, id);
     const reply = id === null ? null : answerEmote(id, this.botNiceties);
     if (reply) this.botEmote(reply);
+    // A kind gesture now and then gets a raised glass back.
+    const toast = id === null ? null : offerCheer(EMOTES[id].mood, this.botNiceties);
+    if (toast) this.botToast(toast.afterMs);
+  }
+
+  /** True while the bot may not take its move: a toast is being drunk and the bot's hand is in it. */
+  private toasting(): boolean {
+    return this.cheer?.phase === 'clink';
+  }
+
+  /** Clears the toast, and the timer that would have ended it. */
+  private dropCheer(): void {
+    clearTimeout(this.cheerTimer);
+    this.cheerTimer = undefined;
+    this.cheer = null;
+  }
+
+  private setCheer(state: CheerState, ms: number): void {
+    clearTimeout(this.cheerTimer);
+    this.cheer = state;
+    this.cheerTimer = setTimeout(() => {
+      if (this.cheer !== state) return;
+      this.cheer = null;
+      this.onChange();
+    }, ms);
+  }
+
+  cheerMove(move: CheerMove): void {
+    const c = this.cheer;
+    const phase = this.match.state.phase;
+    if (move === 'offer') {
+      if (c || phase === 'roulette' || phase === 'matchOver') return;
+      this.setCheer({ from: YOU, n: ++this.cheerCount, phase: 'offer' }, CHEER_OFFER_MS);
+      const { accept, afterMs } = answerCheer(this.botNiceties);
+      const n = this.cheerCount;
+      const timer = setTimeout(() => {
+        this.emoteTimers.delete(timer);
+        if (this.cheer?.n !== n || this.cheer.phase !== 'offer') return;
+        if (accept) this.setCheer({ ...this.cheer, phase: 'clink' }, CHEER_CLINK_MS);
+        else this.setCheer({ ...this.cheer, phase: 'declined' }, CHEER_DECLINED_MS);
+        this.onChange();
+      }, afterMs);
+      this.emoteTimers.add(timer);
+    } else if (c?.phase === 'offer') {
+      if (move === 'cancel' && c.from === YOU) this.dropCheer();
+      else if (move === 'accept' && c.from === BOT) this.setCheer({ ...c, phase: 'clink' }, CHEER_CLINK_MS);
+      else if (move === 'decline' && c.from === BOT) this.setCheer({ ...c, phase: 'declined' }, CHEER_DECLINED_MS);
+      else return;
+    } else return;
+    this.onChange();
+  }
+
+  /** The bot raises a glass a little later, if nothing else is going on. It takes it down again if you do not answer. */
+  private botToast(afterMs: number): void {
+    const timer = setTimeout(() => {
+      this.emoteTimers.delete(timer);
+      const phase = this.match.state.phase;
+      if (this.cheer || phase === 'roulette' || phase === 'matchOver') return;
+      this.setCheer({ from: BOT, n: ++this.cheerCount, phase: 'offer' }, CHEER_OFFER_MS);
+      this.onChange();
+    }, afterMs);
+    this.emoteTimers.add(timer);
   }
 
   emoteEnded(seat: PlayerId, n: number): void {
@@ -168,6 +239,7 @@ export class Game implements GameApi {
     this.botNiceties = new Rng(seed ^ 0x51ed270b);
     this.emotes[YOU] = null;
     this.emotes[BOT] = null;
+    this.dropCheer();
     this.clock = new MatchTimer(this.match, (result) => this.onClockTimeout(result));
     const s = this.match.state;
     this.error = '';
@@ -220,6 +292,14 @@ export class Game implements GameApi {
   }
 
   private botMove(): void {
+    // The bot's hand is in the toast: it moves when the glasses are down.
+    if (this.toasting()) {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.botMove(), 600);
+      return;
+    }
+    // Its raised glass goes down when it has a move to make: the game has the hand first.
+    if (this.cheer?.phase === 'offer' && this.cheer.from === BOT) this.dropCheer();
     const m = this.match;
     let result: Result = { ok: false, error: 'The bot had no move.' };
     const action = this.bot.choose(m.viewFor(BOT));

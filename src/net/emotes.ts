@@ -21,13 +21,14 @@ export interface EmoteDef {
   line: string;
 }
 
-/** In wheel order, clockwise from the top. */
+/** The gestures you make by yourself. (The toast needs the other player, so it is not here: see `cheer.ts`.) */
 export const EMOTES = {
   finger: { label: 'Finger', mood: 'taunt', hands: ['main'], ms: 0, line: 'shows you the finger' },
   thumbsDown: { label: 'Thumbs down', mood: 'taunt', hands: ['main'], ms: 0, line: 'gives you a thumbs down' },
   beckon: { label: 'Come on', mood: 'taunt', hands: ['main'], ms: 0, line: 'beckons you on' },
   laugh: { label: 'Laugh', mood: 'taunt', hands: [], ms: 2400, bubble: 'HA HA HA', line: 'laughs at you' },
   bored: { label: 'Bored', mood: 'taunt', hands: [], ms: 3400, bubble: 'Zzz...', line: 'is bored of waiting' },
+  smoke: { label: 'Smoke', mood: 'neutral', hands: ['main', 'off'], ms: 6400, line: 'lights a cigarette and takes a long drag' },
   sweat: { label: 'Nervous', mood: 'neutral', hands: [], ms: 2600, bubble: 'Uh oh...', line: 'sweats' },
   gg: { label: 'Good game', mood: 'friendly', hands: [], ms: 2400, bubble: 'GG', line: 'says good game' },
   clap: { label: 'Clap', mood: 'friendly', hands: ['main', 'off'], ms: 2400, line: 'claps for you' },
@@ -37,6 +38,32 @@ export const EMOTES = {
 
 export type EmoteId = keyof typeof EMOTES;
 export const EMOTE_IDS = Object.keys(EMOTES) as EmoteId[];
+
+/**
+ * What the wheel shows: the gestures above and the toast, which is an offer to the other player rather than a gesture,
+ * so it is its own thing and can never be sent as an emote.
+ */
+export type WheelId = EmoteId | 'cheer';
+
+export const TOAST: EmoteDef = { label: 'Cheers', mood: 'friendly', hands: ['main'], ms: 0, line: 'raises a glass' };
+
+/** Clockwise from the top, with the moods grouped: taunts, then the neutral ones, then the friendly ones. */
+export const WHEEL: readonly WheelId[] = [
+  'finger',
+  'thumbsDown',
+  'beckon',
+  'laugh',
+  'bored',
+  'smoke',
+  'sweat',
+  'gg',
+  'cheer',
+  'clap',
+  'wave',
+  'thumbsUp',
+];
+
+export const wheelDef = (id: WheelId): EmoteDef => (id === 'cheer' ? TOAST : EMOTES[id]);
 
 const KNOWN: ReadonlySet<string> = new Set(EMOTE_IDS);
 export const isEmoteId = (v: unknown): v is EmoteId => typeof v === 'string' && KNOWN.has(v);
