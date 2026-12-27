@@ -70,14 +70,22 @@ export function smokeLook(ms: number, motion: boolean): SmokeLook {
 export const MOUTH: Record<'me' | 'opp', Vec3> = { me: [0.55, 2.75, 4.2], opp: [0, 1.3, -2.85] };
 
 /** Where it is lit: out in front of the face. */
-const LIGHT_SPOT: Record<'me' | 'opp', Vec3> = { me: [0.4, 2.2, 3.1], opp: [-0.3, 1.75, -2.4] };
+const LIGHT_SPOT: Record<'me' | 'opp', Vec3> = { me: [0.1, 2.2, 3.1], opp: [-0.3, 1.75, -2.4] };
 
 const seatTerms = (side: 'me' | 'opp', v: Vec3): Vec3 => (side === 'me' ? v : [-v[0], v[1], -v[2]]);
 
 /** The turn of the hands: the cigarette hand up and forward when it is lit, and tipped back to the face for a drag. */
-const LIT = { yaw: -0.5, pitch: 1.0, roll: -3.0, curl: 0.6 };
-const DRAG = { yaw: -0.6, pitch: 1.25, roll: -3.0, curl: 0.6 };
-const FLICK = { yaw: -0.3, pitch: 0.25, roll: 1.35, curl: 1 };
+const LIT = { yaw: 0.7, pitch: 1.0, roll: -3.0, curl: 0.6 };
+const DRAG = { yaw: 0.6, pitch: 1.25, roll: -3.0, curl: 0.6 };
+/**
+ * The far seat's mouth is low (the cut-out is sitting at the table), so a hand held upright under it would sink into the
+ * cloth. There the hand is held level, beside the mouth: fingers pointing in towards the face, palm to the face, thumb up
+ * and the cigarette pointing out between the first two fingers and a little to the side.
+ */
+const LEVEL = { yaw: 1.7, pitch: 0.15, roll: -1.5, curl: 0.6 };
+/** How a hand waits, before it is needed and after: a loose fist, fingers forward, so two waiting hands never point at each other. */
+const WAIT = { yaw: 0, pitch: 0.15, roll: 0, curl: 0.55 };
+const FLICK = { yaw: -1.2, pitch: 0.3, roll: 1.35, curl: 1 };
 
 
 const CIG_FINGERS: [number, number, number, number] = [0.6, 0.6, 1, 1];
@@ -97,14 +105,16 @@ function keysFor(side: 'me' | 'opp', hand: 'main' | 'off'): Key[] {
   // Lowered after a drag: the hand drops away from the face, but not so far that it would go under the cloth.
   const aside: Vec3 = [M[0] + 0.5, M[1] - (side === 'me' ? 0.65 : 0.1), M[2] - 0.15];
   const at = (t: number, pos: Vec3, turn: typeof LIT): Key => ({ t, ...turn, pos });
-  const emberAt_ = (t: number, target: Vec3): Key => ({ t, ...handAt(target, CIG_EMBER, LIT) });
+  const lit = side === 'me' ? LIT : LEVEL;
+  const drag = side === 'me' ? DRAG : LEVEL;
+  const emberAt_ = (t: number, target: Vec3): Key => ({ t, ...handAt(target, CIG_EMBER, lit) });
   // Both seats use the same turns in their own terms: the palm towards the face and the cigarette pointing out and a little to the side.
   // The far seat is that picture turned half way round, so its cigarette points at you and not into the cut-out.
-  const filterAt = (t: number, target: Vec3): Key => ({ t, ...handAt(target, CIG_FILTER, DRAG) });
+  const filterAt = (t: number, target: Vec3): Key => ({ t, ...handAt(target, CIG_FILTER, drag) });
   const flameAt = (t: number, target: Vec3): Key => ({ t, ...handAt(target, FLAME_AT, FLICK) });
   if (hand === 'main') {
     return [
-      at(0, ready, LIT),
+      at(0, ready, WAIT),
       emberAt_(900, L),
       emberAt_(1700, L),
       filterAt(2350, M),
@@ -117,12 +127,12 @@ function keysFor(side: 'me' | 'opp', hand: 'main' | 'off'): Key[] {
     ];
   }
   return [
-    at(0, ready, FLICK),
-    flameAt(800, near(-0.5, -0.1, 0.2)),
+    at(0, ready, WAIT),
+    flameAt(800, near(-0.8, -0.1, 0.1)),
     flameAt(1250, L),
-    flameAt(1550, near(-0.15, -0.05, 0.05)),
-    at(2100, ready, FLICK),
-    at(SMOKE_MS, ready, FLICK),
+    flameAt(1550, near(-0.3, -0.05, 0.05)),
+    at(2100, ready, WAIT),
+    at(SMOKE_MS, ready, WAIT),
   ];
 }
 
