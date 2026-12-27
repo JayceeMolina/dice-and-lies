@@ -659,6 +659,13 @@ function holdPose(side: 'me' | 'opp', card: Vec3): HandPose {
 export const DRINK_MS = 3300;
 /** When a drink that is one too many hits. */
 export const KO_AT_MS = 2350;
+/** How long the fall takes (see `fallAngle`). */
+export const KO_FALL_MS = 700;
+/**
+ * When the screen may say how the shot went: who passed out, and so who won the match. It is after the fall has finished, and
+ * the same moment the stylesheet reveals the verdict (`calc(3000ms - var(--el))`). Nothing on the page may say it sooner.
+ */
+export const VERDICT_AT_MS = 3000;
 
 /** How far the cut-out leans over its glass, sideways, at most. */
 export const LEAN_X = 1.3;
@@ -778,7 +785,7 @@ export const tiltFor = (side: 'me' | 'opp', tilt: number): number => (side === '
 
 /** How far the cardboard opponent has fallen backwards (0 upright, 1.5 flat), `ms` into the shot. */
 export function fallAngle(ms: number): number {
-  const u = clamp01((ms - KO_AT_MS) / 700);
+  const u = clamp01((ms - KO_AT_MS) / KO_FALL_MS);
   const bounce = u > 0.85 ? Math.sin((u - 0.85) * 20) * 0.04 * (1 - u) * 6 : 0;
   return 1.5 * u * u + bounce;
 }

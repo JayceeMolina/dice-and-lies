@@ -13,7 +13,7 @@ import { guideIsOpen, toggleGuide } from './guide';
 import { avatarSprite, categorySprite, glassSprite } from './sprites';
 import { callNote, odds, settledCalls, type FeedEntry } from './text';
 import { say } from './announce';
-import { DRINK_MS } from '../table3d/layout';
+import { DRINK_MS, VERDICT_AT_MS } from '../table3d/layout';
 import type { Picker, Pickers } from '../table3d/scene';
 import { announceCall, noteCardOrigin, setTable3d, stageFor, table3dBroken, table3dEnabled } from '../table3d/stage';
 import { sound } from '../audio/engine';
@@ -903,14 +903,24 @@ function status(ctx: Ctx): HTMLElement {
       const el = game.lastShot ? shotElapsed(ctx.ui, game.lastShot, game.online?.room) : null;
       anim = el;
       body.push(
-        h(
-          'p',
-          {
-            class: 'big',
-            // The confetti (or the red flash) waits for the shot to finish, so it does not spoil it.
-            data: { key: `over-${v.winner === ctx.you ? 'win' : 'lose'}`, fx: v.winner === ctx.you ? 'win' : 'lose', delay: el === null ? 0 : Math.max(0, 3000 - el), enter: 'pop' },
-          },
-          v.winner === ctx.you ? 'You win the match.' : `${ctx.oppName} wins the match.`,
+        // Who won the match is who held the shot, so the line says nothing until the shot is done. It holds its place
+        // while it waits, and comes in with the confetti (or the red flash) and the rest of the verdict.
+        heldForShot(
+          el,
+          h(
+            'p',
+            {
+              class: 'big',
+              data: {
+                key: `over-${v.winner === ctx.you ? 'win' : 'lose'}`,
+                fx: v.winner === ctx.you ? 'win' : 'lose',
+                delay: el === null ? 0 : Math.max(0, VERDICT_AT_MS - el),
+                // While it waits, the fade-in of the held block is its entrance.
+                ...(el === null ? { enter: 'pop' } : {}),
+              },
+            },
+            v.winner === ctx.you ? 'You win the match.' : `${ctx.oppName} wins the match.`,
+          ),
         ),
         game.lastShot && !ctx.three ? shotReveal(game.lastShot, el) : null,
         afterShot(
@@ -995,6 +1005,15 @@ function passButton(ctx: Ctx): HTMLElement {
     },
     asked ? 'Tap again to pass' : 'Pass',
   );
+}
+
+/**
+ * One thing held back until the verdict. While the shot plays it is invisible and takes no room, so the panel is the same
+ * size whether the match is ending or not, and it unfolds when the verdict arrives. With no shot playing it is simply there.
+ */
+function heldForShot(el: number | null, child: HTMLElement): HTMLElement {
+  const playing = el !== null;
+  return h('div', { class: playing ? 'held-shot anim' : 'held-shot' }, h('div', { class: playing ? 'after-shot anim' : 'after-shot' }, child));
 }
 
 /**

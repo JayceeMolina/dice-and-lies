@@ -20,7 +20,8 @@ mkdirSync(out, { recursive: true });
 
 let files = 0;
 for (const file of walk(src)) {
-  if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue;
+  // Tests and type declarations are not part of the game.
+  if (!file.endsWith('.ts') || file.endsWith('.test.ts') || file.endsWith('.d.ts')) continue;
   const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
     fileName: file,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, isolatedModules: true },

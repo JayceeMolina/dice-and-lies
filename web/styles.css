@@ -181,6 +181,14 @@ button.ghost { background: rgba(22, 13, 31, .55); border-color: var(--edge); box
 /* If motion is off, the after-shot part is simply there. While the animation runs it stays hidden until it is time. */
 @media (prefers-reduced-motion: no-preference) { .after-shot.anim { opacity: 0; } }
 
+/* A line that is held back until the verdict (who won the match). It takes no room until then, so the panel does not give the result away by its size. */
+.held-shot { display: grid; grid-template-rows: 1fr; }
+.held-shot > .after-shot { min-height: 0; overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .held-shot.anim { grid-template-rows: 0fr; animation: unfold 300ms ease-out calc(3000ms - var(--el)) both; }
+}
+@keyframes unfold { to { grid-template-rows: 1fr; } }
+
 /* Holds the verdict's place while the shot plays, so the page does not jump when it appears. */
 .after-slot { display: grid; }
 .after-slot > * { grid-area: 1 / 1; }

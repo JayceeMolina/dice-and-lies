@@ -136,6 +136,7 @@ Emotes are a way to talk at the table without words. They are **cosmetic only**:
 - Lowest distance wins the round. A **tie has no loser**: no roulette, straight to the next round.
 - The loser's count of losses goes up by 1 (2 with All In) and they take a shot. This is a check of their **tolerance**: one glass on the tray is the one too many, and every loss lowers tolerance by one glass, so the chance of passing out is **1/6, 1/5, 1/4, 1/3, 1/2, then certain**. Nobody tampers with a drink. It is only how much you can take.
 - The loser is then dealt 1 extra card next round.
+- **The result is a surprise.** Whoever passes out loses the match, so while the glass is being drunk nothing on the screen says how it went: not the "wins the match" line, not the verdict, and not the size of the panel. It all arrives together once the drink is down (about 3 seconds in), with the confetti or the red flash.
 
 ## Playing online (two people)
 
