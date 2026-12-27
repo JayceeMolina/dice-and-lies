@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EMOTES } from '../net/emotes';
 import { emoteFrame, emotePose, lowerAt, reached, type EmoteRun } from './emotes';
 import { TABLE, across, handPoint, type HandPose, type Vec3 } from './layout';
-import { CIG_EMBER, CIG_FILTER, FLAME_AT, FLICK_AT, LIGHT_UP_AT, MOUTH, SMOKE_MS, smokeLook, smokePose } from './smoke';
+import { CIG_EMBER, CIG_FILTER, FLAME_AT, FLICK_AT, LIGHTER, LIGHT_UP_AT, MOUTH, SMOKE_MS, smokeLook, smokePose } from './smoke';
 
 const SIDES = ['me', 'opp'] as const;
 const near = (a: Vec3, b: Vec3, d: number) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= d;
@@ -27,12 +27,34 @@ describe('the smoking emote', () => {
     }
   });
 
-  it('holds the cigarette between the first two fingers, with the other two curled', () => {
+  it('holds the cigarette between the first two fingers, which curl round it, with the other two curled tight', () => {
     const p = smokePose('me', 'main', 1000, true);
-    expect(p.fingers![0]).toBeLessThan(0.2);
-    expect(p.fingers![1]).toBeLessThan(0.2);
+    expect(p.fingers![0]).toBeGreaterThan(0.3);
+    expect(p.fingers![0]).toBeLessThan(0.8);
+    expect(p.fingers![1]).toBe(p.fingers![0]);
     expect(p.fingers![2]).toBeGreaterThan(0.8);
     expect(p.fingers![3]).toBeGreaterThan(0.8);
+    // The cigarette passes through the gap between those two fingers, not over the back of them.
+    expect(Math.abs(CIG_FILTER[0] - (-0.215 + 0.143 / 2))).toBeLessThan(0.02);
+  });
+
+  it('holds the lighter in a closed fist, with its cap out on the thumb side', () => {
+    const p = smokePose('me', 'off', 1000, true);
+    for (const f of p.fingers!) expect(f).toBeGreaterThan(0.8);
+    expect(LIGHTER.at[1]).toBeLessThan(0);
+    expect(FLAME_AT[0]).toBeGreaterThan(LIGHTER.at[0] + LIGHTER.size[0] / 2);
+  });
+
+  it('points the cigarette away from the face when it is at the mouth, slightly up and to the side so it can be seen', () => {
+    for (const side of SIDES) {
+      const pose = smokePose(side, 'main', 3050, true);
+      const filter = handPoint(pose, CIG_FILTER);
+      const ember = handPoint(pose, CIG_EMBER);
+      // In the seat's own terms: away from the face is forward. For the far seat that is towards you in the picture, never into the cut-out.
+      const out = [ember[0] - filter[0], ember[1] - filter[1], ember[2] - filter[2]];
+      expect(out[2], side).toBeLessThan(-0.3);
+      expect(out[1], side).toBeGreaterThan(-0.05);
+    }
   });
 
   it('puts the flame exactly on the end of the cigarette when it is lit', () => {

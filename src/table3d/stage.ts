@@ -149,11 +149,11 @@ export function handsFree(): boolean {
   return scene?.handsFree() ?? false;
 }
 
-let beat: ((which: 'flick' | 'clink' | 'sip', side: 'me' | 'opp') => void) | null = null;
+let beat: ((which: 'flick' | 'clink', side: 'me' | 'opp') => void) | null = null;
 let toastLost: ((side: 'me' | 'opp', n: number) => void) | null = null;
 
-/** Called at the moments that have a sound: the lighter's click, the glasses touching, a sip. */
-export function whenBeat(callback: (which: 'flick' | 'clink' | 'sip', side: 'me' | 'opp') => void): void {
+/** Called at the moments that have a sound: the lighter's click, the glasses touching. */
+export function whenBeat(callback: (which: 'flick' | 'clink', side: 'me' | 'opp') => void): void {
   beat = callback;
 }
 

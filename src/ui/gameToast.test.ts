@@ -60,16 +60,20 @@ describe('a toast against the bot', () => {
     expect(game.cheer).toBe(first);
   });
 
-  /** The bot raises a glass now and then after a kind gesture: keep waving until it does. */
+  /**
+   * The bot raises a glass now and then after a kind gesture. Its dice are fixed here so that it does so at once, and the
+   * test does not depend on luck (or on how far the match has got by the time it happens to roll the right number).
+   */
   function botRaisesAGlass(): void {
-    for (let i = 0; i < 300 && game.cheer?.from !== BOT; i++) {
-      game.emote('wave');
-      vi.advanceTimersByTime(4000);
-      if (game.cheer?.from !== BOT) {
-        game.emote(null);
-        vi.advanceTimersByTime(7000);
-      }
-    }
+    (game as unknown as { botNiceties: { next(): number; int(a: number): number; pick<T>(xs: readonly T[]): T } }).botNiceties = {
+      next: () => 0,
+      int: (a) => a,
+      pick: (xs) => xs[0],
+    };
+    // Nor on whether the bot happens to move first: take its turn timer away so that nothing but the toast is going on.
+    game.stop();
+    game.emote('wave');
+    vi.advanceTimersByTime(2100);
     expect(game.cheer).toMatchObject({ from: BOT, phase: 'offer' });
   }
 

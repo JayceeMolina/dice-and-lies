@@ -15,7 +15,7 @@ import { EMOTES, bubbleOf, type EmoteId, type EmoteMood, type EmoteSlot } from '
 import { avatarColors } from '../ui/sprites';
 import { buildBar } from './bar';
 import { bodyMove, emoteFrame, lowerAt, type EmoteRun } from './emotes';
-import { CLINK_AT, CLINK_POINT, HOLD_AT, SIP_AT, TOAST_MS, toastPose } from './cheer';
+import { CLINK_AT, CLINK_POINT, HOLD_AT, TOAST_MS, toastPose } from './cheer';
 import { createHand, type HandRig } from './hands';
 import { createPuffs } from './puffs';
 import { FLICK_AT, MOUTH, smokeLook } from './smoke';
@@ -156,8 +156,8 @@ export interface TableOptions {
   onToast: (text: string, category: CardCategory, side: 'me' | 'opp') => void;
   /** Words in a bubble over a player: a body gesture's, or "Cheers!". */
   onBubble: (side: 'me' | 'opp', text: string, mood: EmoteMood, ms: number) => void;
-  /** Something happened that has a sound: the lighter's flick, the glasses touching, a sip. */
-  onBeat: (beat: 'flick' | 'clink' | 'sip', side: 'me' | 'opp') => void;
+  /** Something happened that has a sound: the lighter's flick, the glasses touching. */
+  onBeat: (beat: 'flick' | 'clink', side: 'me' | 'opp') => void;
   /** Your raised glass was put down because the game needed your hand. The page takes the offer back. */
   onToastLost: (side: 'me' | 'opp', n: number) => void;
   /** A gesture is no longer being shown: it ran its time, was lowered, or the game needed the hands. */
@@ -1275,7 +1275,6 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     /** The hand's movement, so that it is known when the game has taken the hand for something else. */
     track: HandCtl['track'];
     cheered: boolean;
-    sipped: boolean;
   }
   interface Toast {
     n: number;
@@ -1326,13 +1325,13 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     const index = Math.min(GLASS_COUNT - 1, losses);
     const g = glasses[side][index];
     if (!g || g.drunk || losses >= GLASS_COUNT || (drink && drink.side === side)) return null;
-    const part: ToastPart = { side, index, spot: glassSpots(side)[index], mode, start, local0, track: null, cheered: false, sipped: false };
+    const part: ToastPart = { side, index, spot: glassSpots(side)[index], mode, start, local0, track: null, cheered: false };
     toast.parts[side] = part;
     retrack(part);
     return part;
   }
 
-  /** The glass goes back in its place, upright and full, and the hand is let go (unless the game already has it). */
+  /** The glass goes back in its place, upright, and the hand is let go (unless the game already has it). */
   function endPart(part: ToastPart, taken: boolean) {
     if (toast?.parts[part.side] === part) delete toast.parts[part.side];
     const ctl = hands[part.side].main;
@@ -1433,18 +1432,11 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       const { pose, local } = toastOf(part, t);
       const g = glasses[part.side][part.index];
       g.group.position.set(pose.glass[0], pose.glass[1], pose.glass[2]);
-      g.group.rotation.set(pose.tilt, part.side === 'opp' ? Math.PI : 0, 0, 'YXZ');
-      const level = Math.max(0.001, pose.liquid);
-      g.liquid.scale.y = level;
-      g.liquid.position.y = 0.04 + (liquidH * level) / 2;
+      g.group.rotation.set(0, part.side === 'opp' ? Math.PI : 0, 0, 'YXZ');
       if (part.mode === 'clink') {
         if (!part.cheered && local >= CLINK_AT) {
           part.cheered = true;
           options.onBubble(part.side, 'Cheers!', 'friendly', 1900);
-        }
-        if (!part.sipped && local >= SIP_AT) {
-          part.sipped = true;
-          options.onBeat('sip', part.side);
         }
         if (local >= TOAST_MS) {
           endPart(part, false);

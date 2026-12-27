@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { HAND_FLOOR, HAND_SCALE, TABLE, type HandKind, type HandPose, type Vec3 } from './layout';
-import { CIG_EMBER, CIG_FILTER, FLAME_AT } from './smoke';
+import { CIG, FLAME_AT, LIGHTER } from './smoke';
 import { flameCanvas, glowCanvas, texture } from './textures';
 
 /** What a hand can hold. Each is hidden until asked for, and is fixed to the hand so it moves with it. */
@@ -40,7 +40,7 @@ interface Finger {
 
 /** Builds a hand that points along -z. `kind` only decides which side the thumb is on. */
 export function createHand(kind: HandKind, keep: Keep): HandRig {
-  const skin = keep(new THREE.MeshLambertMaterial({ color: 0xf1c8a0, emissive: 0x2a1408 }));
+  const skin = keep(new THREE.MeshLambertMaterial({ color: 0xf1c8a0, emissive: 0x3c2010 }));
   const sleeve = keep(new THREE.MeshLambertMaterial({ color: 0xe8456b }));
   const cuff = keep(new THREE.MeshLambertMaterial({ color: 0xf6ecd2 }));
   const line = keep(new THREE.LineBasicMaterial({ color: INK }));
@@ -138,34 +138,44 @@ export function createHand(kind: HandKind, keep: Keep): HandRig {
   const paper = keep(new THREE.MeshLambertMaterial({ color: 0xf6ecd2, emissive: 0x2a2418 }));
   const filterMat = keep(new THREE.MeshLambertMaterial({ color: 0xd9a066, emissive: 0x2a1a0c }));
   const tipMat = keep(new THREE.MeshBasicMaterial({ color: 0x6b6575 }));
+  // The cigarette is built along -z from the end of the filter, then turned and placed where the fingers hold it.
   const cigarette = new THREE.Group();
-  const cigLen = CIG_FILTER[2] - CIG_EMBER[2];
+  cigarette.name = 'cigarette';
+  const cigLen = CIG.length;
   const filterLen = 0.17;
   const filterPart = bare(0.075, 0.075, filterLen, filterMat);
-  filterPart.position.set(CIG_FILTER[0], CIG_FILTER[1], CIG_FILTER[2] - filterLen / 2);
+  filterPart.position.z = -filterLen / 2;
   const stick = bare(0.07, 0.07, cigLen - filterLen - 0.06, paper);
-  stick.position.set(CIG_FILTER[0], CIG_FILTER[1], CIG_FILTER[2] - filterLen - (cigLen - filterLen - 0.06) / 2);
+  stick.position.z = -filterLen - (cigLen - filterLen - 0.06) / 2;
   const tip = bare(0.078, 0.078, 0.07, tipMat);
-  tip.position.set(CIG_EMBER[0], CIG_EMBER[1], CIG_EMBER[2] + 0.035);
+  tip.position.z = -cigLen + 0.035;
   const emberPoint = new THREE.Object3D();
-  emberPoint.position.set(CIG_EMBER[0], CIG_EMBER[1], CIG_EMBER[2] - 0.04);
+  emberPoint.position.z = -cigLen - 0.04;
   const glowMat = keep(new THREE.SpriteMaterial({ map: keep(texture(glowCanvas())), color: 0xff7a2e, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
   const glow = new THREE.Sprite(glowMat);
   glow.position.copy(emberPoint.position);
   cigarette.add(filterPart, stick, tip, emberPoint, glow);
+  cigarette.rotation.order = 'YXZ';
+  cigarette.rotation.set(CIG.rx, CIG.ry, 0);
+  cigarette.position.set(CIG.at[0], CIG.at[1], CIG.at[2]);
   cigarette.visible = false;
   hand.add(cigarette);
 
+  // The lighter lies across the fist: its long side runs from the little finger to the thumb, and the cap is out past the
+  // thumb side of the palm. `side` mirrors it for the hand that has its thumb on the other side.
   const steel = keep(new THREE.MeshLambertMaterial({ color: 0x9a96ad, emissive: 0x1a1824 }));
   const brass = keep(new THREE.MeshLambertMaterial({ color: 0xd9a63a, emissive: 0x2a1c06 }));
   const lighter = new THREE.Group();
-  const lighterBody = part(0.27, 0.17, 0.34, steel);
-  lighterBody.position.set(0, 0.1, -0.7);
-  const lighterCap = part(0.27, 0.13, 0.08, brass);
-  lighterCap.position.set(0, 0.1, -0.9);
+  lighter.name = 'lighter';
+  const flip = side === 1 ? 1 : -1;
+  const [lw, lh, ld] = LIGHTER.size;
+  const lighterBody = part(lw, lh, ld, steel);
+  lighterBody.position.set(flip * LIGHTER.at[0], LIGHTER.at[1], LIGHTER.at[2]);
+  const lighterCap = part(0.09, lh * 0.9, ld * 0.95, brass);
+  lighterCap.position.set(flip * (LIGHTER.at[0] + lw / 2 + 0.03), LIGHTER.at[1], LIGHTER.at[2]);
   const flameMat = keep(new THREE.SpriteMaterial({ map: keep(texture(flameCanvas(), { crisp: true })), transparent: true, depthWrite: false }));
   const flameSprite = new THREE.Sprite(flameMat);
-  flameSprite.position.set(FLAME_AT[0], FLAME_AT[1], FLAME_AT[2]);
+  flameSprite.position.set(flip * FLAME_AT[0], FLAME_AT[1], FLAME_AT[2]);
   const flameGlow = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: glowMat.map, color: 0xffa040, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 })));
   flameGlow.position.copy(flameSprite.position);
   lighter.add(lighterBody, lighterCap, flameSprite, flameGlow);

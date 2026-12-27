@@ -1,9 +1,9 @@
 /**
  * The toast, as the glasses and the hand holding each one move. One player's glass is lifted out of its place in the row,
- * held out, brought to touch the other's over the middle of the table, taken to the mouth for a sip, and put back where it
- * stood, full again. It is a plain function of time, worked out for your own seat (the other seat is the same turned
- * round), so it can be tested without a screen. Only the player's next glass is used and it is put back as it was, so
- * the row of glasses, which counts the shots, never changes.
+ * held out, brought to touch the other's over the middle of the table, and then put back where it stood. Nobody drinks:
+ * it is only the clink. It is a plain function of time, worked out for your own seat (the other seat is the same turned
+ * round), so it can be tested without a screen. Only the player's next glass is used and it goes back exactly as it was,
+ * so the row of glasses, which counts the shots, never changes.
  */
 import {
   GLASS,
@@ -15,7 +15,6 @@ import {
   handRest,
   mix,
   mixV,
-  mouthSpot,
   sampleKeys,
   seatPose,
   smooth,
@@ -29,10 +28,12 @@ export const REACH_MS = 650;
 export const HOLD_AT = 1550;
 /** The glasses touch. */
 export const CLINK_AT = 2000;
-/** The sip is taken. */
-export const SIP_AT = 3050;
+/** The glasses part again and each goes back. */
+export const PART_AT = 2550;
+/** The glass is down in its place and the hand lets go. */
+export const DOWN_AT = 3600;
 /** Everything is back where it was. */
-export const TOAST_MS = 5050;
+export const TOAST_MS = 4250;
 
 /** Where the glass is held out while it waits, and where the two meet, in your seat's terms. They meet in the middle, rim to rim. */
 export const HELD_OUT: Vec3 = [0.95, 1.7, 0.95];
@@ -42,45 +43,32 @@ export interface ToastPose {
   hand: HandPose;
   /** Where the bottom of the glass is (the world's terms). */
   glass: Vec3;
-  /** Tipped towards the drinker, in radians. */
-  tilt: number;
-  /** How much is left in it, 0 to 1. */
-  liquid: number;
 }
 
 /** The toast `ms` in, for `side`, with the glass that stands at `spot` (in the world). The result is in the world too. */
 export function toastPose(side: 'me' | 'opp', spot: Vec3, ms: number): ToastPose {
   const g = across(side, spot);
-  const mouth = across(side, mouthSpot(side, spot));
   const sect = (a: number, b: number) => smooth(clamp01((ms - a) / (b - a)));
   const above: Vec3 = [g[0], g[1] + 0.5, g[2]];
 
   let pos: Vec3 = g;
-  let tilt = 0;
   if (ms >= REACH_MS && ms < HOLD_AT) {
     // Straight up first, so it clears the glasses beside it, then out to where it is held.
     const u = sect(REACH_MS, HOLD_AT);
     const slide = smooth(clamp01((u - 0.5) / 0.5));
     pos = [mix(g[0], HELD_OUT[0], slide), mix(g[1], HELD_OUT[1], u), mix(g[2], HELD_OUT[2], slide)];
   } else if (ms >= HOLD_AT && ms < CLINK_AT) pos = mixV(HELD_OUT, MEETING, sect(HOLD_AT, CLINK_AT));
-  else if (ms >= CLINK_AT && ms < 2650) {
+  else if (ms >= CLINK_AT && ms < PART_AT) {
     // The touch: a small rebound away, then it settles against the other glass.
     const u = clamp01((ms - CLINK_AT) / 320);
     pos = [MEETING[0] + Math.sin(Math.PI * u) * 0.07 * (1 - u * 0.4), MEETING[1] + Math.sin(Math.PI * u) * 0.04, MEETING[2]];
-  } else if (ms >= 2650 && ms < 3350) {
-    pos = mixV(MEETING, mouth, sect(2650, 3100));
-    tilt = 1.0 * sect(2700, SIP_AT);
-  } else if (ms >= 3350 && ms < 4150) {
-    const raw = clamp01((ms - 3350) / 800);
+  } else if (ms >= PART_AT && ms < 3350) {
+    // Back over the table to its place: sideways first, then down, so it clears the other glasses in the row.
+    const raw = clamp01((ms - PART_AT) / 800);
     const u = smooth(raw);
     const slide = smooth(clamp01(raw / 0.8));
-    pos = [mix(mouth[0], above[0], slide), mix(mouth[1], above[1], u), mix(mouth[2], above[2], slide)];
-    tilt = 1.0 * (1 - sect(3350, 3750));
-  } else if (ms >= 4150) pos = mixV(above, g, sect(4150, 4400));
-  if (ms >= SIP_AT && ms < 3350) tilt += Math.sin((ms - SIP_AT) * 0.05) * 0.04;
-
-  // A sip, not a shot: some of it goes, and the glass is topped up once it is down, so it stands full as it did before.
-  const liquid = ms < SIP_AT ? 1 : ms < 4400 ? mix(1, 0.62, sect(SIP_AT, 3350)) : mix(0.62, 1, sect(4400, 4750));
+    pos = [mix(MEETING[0], above[0], slide), mix(MEETING[1], above[1], u), mix(MEETING[2], above[2], slide)];
+  } else if (ms >= 3350) pos = mixV(above, g, sect(3350, DOWN_AT));
 
   const rest = handRest('me', 'main');
   const grip = gripAt(g, 0);
@@ -97,21 +85,21 @@ export function toastPose(side: 'me' | 'opp', spot: Vec3, ms: number): ToastPose
       ],
       ms,
     );
-  } else if (ms < 4400) {
-    hand = { pos: gripAt(pos, tilt), yaw: 0.2, pitch: gripPitch(tilt), curl: 0.85, roll: GRIP_ROLL };
+  } else if (ms < DOWN_AT) {
+    hand = { pos: gripAt(pos, 0), yaw: 0.2, pitch: gripPitch(0), curl: 0.85, roll: GRIP_ROLL };
   } else {
     // Lets go, lifts away from the glass and goes home along the edge.
     hand = sampleKeys(
       [
-        { t: 4400, pos: grip, yaw: 0.2, pitch: gripPitch(0), curl: 0.85, roll: GRIP_ROLL },
-        { t: 4620, pos: [grip[0] + 0.2, 1.3, grip[2] - 0.1], yaw: 0.15, pitch: 0.1, curl: 0.3, roll: -0.9 },
-        { t: 4820, pos: alongEdge, yaw: 0.05, pitch: 0, curl: 0.25, roll: -0.3 },
+        { t: DOWN_AT, pos: grip, yaw: 0.2, pitch: gripPitch(0), curl: 0.85, roll: GRIP_ROLL },
+        { t: DOWN_AT + 220, pos: [grip[0] + 0.2, 1.3, grip[2] - 0.1], yaw: 0.15, pitch: 0.1, curl: 0.3, roll: -0.9 },
+        { t: DOWN_AT + 420, pos: alongEdge, yaw: 0.05, pitch: 0, curl: 0.25, roll: -0.3 },
         { t: TOAST_MS, pos: rest.pos, yaw: rest.yaw, pitch: rest.pitch, curl: rest.curl, roll: 0 },
       ],
       ms,
     );
   }
-  return { hand: seatPose(side, hand), glass: across(side, pos), tilt, liquid };
+  return { hand: seatPose(side, hand), glass: across(side, pos) };
 }
 
 /** Where the rims touch, in the world: used for the spark and the sound. The two glasses meet over the middle line. */

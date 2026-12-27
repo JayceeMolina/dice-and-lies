@@ -1,25 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { CLINK_AT, CLINK_POINT, HELD_OUT, HOLD_AT, MEETING, REACH_MS, SIP_AT, TOAST_MS, toastPose } from './cheer';
+import { CLINK_AT, CLINK_POINT, DOWN_AT, HELD_OUT, HOLD_AT, MEETING, PART_AT, REACH_MS, TOAST_MS, toastPose } from './cheer';
 import { GLASS, GLASS_COUNT, across, glassSpots, handRest, type Vec3 } from './layout';
 
 const SIDES = ['me', 'opp'] as const;
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 describe('the toast', () => {
-  it('starts with the glass in its place and the hand at rest, and ends the same way, full', () => {
+  it('starts with the glass in its place and the hand at rest, and ends the same way', () => {
     for (const side of SIDES) {
       for (let i = 0; i < GLASS_COUNT; i++) {
         const spot = glassSpots(side)[i];
         const a = toastPose(side, spot, 0);
         expect(dist(a.glass, spot)).toBeLessThan(1e-6);
-        expect(a.tilt).toBe(0);
-        expect(a.liquid).toBe(1);
         const rest = handRest(side, 'main');
         expect(dist(a.hand.pos, rest.pos)).toBeLessThan(1e-6);
         const z = toastPose(side, spot, TOAST_MS);
         expect(dist(z.glass, spot), `${side} ${i}`).toBeLessThan(1e-6);
-        expect(z.tilt).toBeCloseTo(0, 9);
-        expect(z.liquid).toBe(1);
         expect(dist(z.hand.pos, rest.pos)).toBeLessThan(1e-6);
       }
     }
@@ -50,36 +46,35 @@ describe('the toast', () => {
     for (let ms = 0; ms <= TOAST_MS; ms += 10) {
       const me = toastPose('me', glassSpots('me')[1], ms);
       const opp = toastPose('opp', glassSpots('opp')[1], ms);
-      if (ms >= HOLD_AT && ms <= 2650) expect(me.glass[0] - opp.glass[0], `${ms}`).toBeGreaterThanOrEqual(GLASS.r * 1.9);
+      if (ms >= HOLD_AT && ms <= PART_AT) expect(me.glass[0] - opp.glass[0], `${ms}`).toBeGreaterThanOrEqual(GLASS.r * 1.9);
     }
   });
 
-  it('takes a sip: tips the glass towards the drinker and leaves some in it, then fills it up when it is down', () => {
-    const spot = glassSpots('me')[0];
-    const sip = toastPose('me', spot, SIP_AT);
-    expect(sip.tilt).toBeGreaterThan(0.8);
-    expect(sip.tilt).toBeLessThan(1.3);
-    const after = toastPose('me', spot, 3800);
-    expect(after.liquid).toBeLessThan(0.7);
-    expect(after.liquid).toBeGreaterThan(0.5);
-    expect(toastPose('me', spot, 4800).liquid).toBe(1);
-    // Never emptied: it is a sip, not a shot.
-    for (let ms = 0; ms <= TOAST_MS; ms += 20) expect(toastPose('me', spot, ms).liquid).toBeGreaterThan(0.5);
-  });
-
-  it('tips towards whoever is drinking, on both sides', () => {
+  it('is only a clink: the glass is never tipped to drink and never emptied', () => {
+    const keys = Object.keys(toastPose('me', glassSpots('me')[0], CLINK_AT)).sort();
+    expect(keys).toEqual(['glass', 'hand']);
+    // The glass stays at the height of the hand's grip all along, so it is carried upright and never brought to the mouth.
     for (const side of SIDES) {
       const spot = glassSpots(side)[0];
-      const a = toastPose(side, spot, 2400);
-      const b = toastPose(side, spot, SIP_AT);
-      expect(b.tilt).toBeGreaterThan(a.tilt);
+      const mouthHeight = 2.4;
+      for (let ms = 0; ms <= TOAST_MS; ms += 20) expect(toastPose(side, spot, ms).glass[1], `${side} ${ms}`).toBeLessThan(mouthHeight);
+    }
+  });
+
+  it('puts the glass back where it stood before the hand lets go of it', () => {
+    for (const side of SIDES) {
+      const spot = glassSpots(side)[2];
+      expect(dist(toastPose(side, spot, DOWN_AT).glass, spot)).toBeLessThan(1e-6);
+      expect(dist(toastPose(side, spot, DOWN_AT - 200).glass, spot)).toBeGreaterThan(0);
+      expect(DOWN_AT).toBeLessThan(TOAST_MS);
+      expect(PART_AT).toBeGreaterThan(CLINK_AT);
     }
   });
 
   it('keeps the hand with the glass the whole time it is lifted', () => {
     for (const side of SIDES) {
       const spot = glassSpots(side)[3];
-      for (let ms = REACH_MS + 20; ms < 4390; ms += 20) {
+      for (let ms = REACH_MS + 20; ms < DOWN_AT - 10; ms += 20) {
         const p = toastPose(side, spot, ms);
         // The hand grips from the right and behind, about the same way each time.
         expect(dist(p.hand.pos, p.glass), `${side} ${ms}`).toBeLessThan(2);
@@ -94,9 +89,8 @@ describe('the toast', () => {
       let last = toastPose(side, spot, 0);
       for (let ms = 10; ms <= TOAST_MS; ms += 10) {
         const p = toastPose(side, spot, ms);
-                expect(dist(p.glass, last.glass), `glass ${side} ${ms}`).toBeLessThan(0.16);
+        expect(dist(p.glass, last.glass), `glass ${side} ${ms}`).toBeLessThan(0.16);
         expect(dist(p.hand.pos, last.hand.pos), `hand ${side} ${ms}`).toBeLessThan(0.3);
-        expect(Math.abs(p.tilt - last.tilt), `tilt ${side} ${ms}`).toBeLessThan(0.1);
         last = p;
       }
     }

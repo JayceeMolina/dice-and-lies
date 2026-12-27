@@ -139,8 +139,8 @@ function mount(): void {
   whenToastLost((side, n) => {
     if (side === 'me' && game?.cheer?.n === n && game.cheer.phase === 'offer') game.cheerMove('cancel');
   });
-  // The click of the lighter, the glasses touching and the sip each have a sound, on the side of the table they happen on.
-  whenBeat((which, side) => sound.play(which === 'flick' ? 'click' : which === 'clink' ? 'clink' : 'gulp', 0, side));
+  // The click of the lighter and the glasses touching each have a sound, on the side of the table they happen on.
+  whenBeat((which, side) => sound.play(which === 'flick' ? 'click' : 'clink', 0, side));
 }
 
 function paintHide(): void {

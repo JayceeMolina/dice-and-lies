@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HOLD_AT, TOAST_MS } from '../table3d/cheer';
 import { CHEER_CLINK_MS, CHEER_DECLINED_MS, CHEER_OFFER_MS, awaitsAnswer, cheerSentence, cleanCheer, isCheerMove } from './cheer';
 
 describe('the toast', () => {
@@ -32,8 +33,8 @@ describe('the toast', () => {
   });
 
   it('leaves the whole toast time to run before the server forgets it', () => {
-    // The animation is about 5.05 s, and can start up to 1.55 s late while the raised glass finishes coming up.
-    expect(CHEER_CLINK_MS).toBeGreaterThan(5050 + 1550);
+    // The animation is about 4.25 s, and can start up to 1.55 s late while the raised glass finishes coming up.
+    expect(CHEER_CLINK_MS).toBeGreaterThan(TOAST_MS + HOLD_AT);
     expect(CHEER_OFFER_MS).toBeGreaterThanOrEqual(10_000);
     expect(CHEER_DECLINED_MS).toBeGreaterThan(1500);
   });

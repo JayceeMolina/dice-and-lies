@@ -7,10 +7,28 @@
  */
 import { handAt, handPoint, sampleKeys, type HandPose, type Key, type Vec3 } from './layout';
 
-/** Where things are fixed to the hand, in the hand's own units. */
-export const CIG_FILTER: Vec3 = [-0.143, 0.05, -0.62];
-export const CIG_EMBER: Vec3 = [-0.143, 0.05, -1.22];
-export const FLAME_AT: Vec3 = [0, 0.1, -1.04];
+/**
+ * Where things are fixed to the hand, in the hand's own units. The cigarette is held the way people hold one: in the gap
+ * between the index and middle fingers, which curl round it, with the filter end towards the palm. `at` is the end of the
+ * filter (the end that goes to the mouth) and the cigarette runs from there along the direction made by `rx` (up) and `ry`
+ * (towards the thumb side).
+ */
+export const CIG = { at: [-0.143, -0.3, -0.62] as Vec3, rx: 1.08, ry: 0, length: 0.62 };
+
+/** The direction the cigarette points in, from the filter to the lit end, in the hand's own terms. */
+export function cigDirection(rx: number = CIG.rx, ry: number = CIG.ry): Vec3 {
+  return [-Math.cos(rx) * Math.sin(ry), Math.sin(rx), -Math.cos(rx) * Math.cos(ry)];
+}
+
+export const CIG_FILTER: Vec3 = CIG.at;
+export const CIG_EMBER: Vec3 = [0, 1, 2].map((i) => CIG.at[i]! + cigDirection()[i]! * CIG.length) as unknown as Vec3;
+
+/**
+ * The lighter is held in a loose fist of the off hand, along the fingers, with its cap out on the thumb side (`side` is
+ * which side that is: the thumb of the off hand is on +x). The flame comes out of the cap, over the thumb.
+ */
+export const LIGHTER = { at: [0.12, -0.17, -0.47] as Vec3, size: [0.4, 0.15, 0.11] as Vec3 };
+export const FLAME_AT: Vec3 = [0.5, -0.12, -0.47];
 
 /** The whole thing, from raising the hands to lowering them, in ms. The emote lasts a little longer than this. */
 export const SMOKE_MS = 6020;
@@ -57,14 +75,13 @@ const LIGHT_SPOT: Record<'me' | 'opp', Vec3> = { me: [0.4, 2.2, 3.1], opp: [-0.3
 const seatTerms = (side: 'me' | 'opp', v: Vec3): Vec3 => (side === 'me' ? v : [-v[0], v[1], -v[2]]);
 
 /** The turn of the hands: the cigarette hand up and forward when it is lit, and tipped back to the face for a drag. */
-const LIT = { yaw: 0.32, pitch: 0.7, roll: -0.85, curl: 0.5 };
-const DRAG = { yaw: 0.05, pitch: 1.0, roll: -0.7, curl: 0.5 };
-const FLICK = { yaw: -0.5, pitch: 1.15, roll: 0.5, curl: 0.82 };
+const LIT = { yaw: -0.5, pitch: 1.0, roll: -3.0, curl: 0.6 };
+const DRAG = { yaw: -0.6, pitch: 1.25, roll: -3.0, curl: 0.6 };
+const FLICK = { yaw: -0.3, pitch: 0.25, roll: 1.35, curl: 1 };
 
-/** The far seat is turned round, so its hands point back at its own face: that keeps them in front of the cut-out and not behind it. */
-const facing = <T extends { yaw: number }>(side: 'me' | 'opp', turn: T): T => (side === 'me' ? turn : { ...turn, yaw: turn.yaw + Math.PI });
 
-const CIG_FINGERS: [number, number, number, number] = [0.06, 0.06, 1, 1];
+const CIG_FINGERS: [number, number, number, number] = [0.6, 0.6, 1, 1];
+const FIST_FINGERS: [number, number, number, number] = [0.9, 0.9, 0.95, 1];
 
 /** Where each hand waits before it is needed and after it is done, in the table's own terms. Low and to the side, over the table. */
 const READY: Record<'me' | 'opp', Record<'main' | 'off', Vec3>> = {
@@ -80,13 +97,14 @@ function keysFor(side: 'me' | 'opp', hand: 'main' | 'off'): Key[] {
   // Lowered after a drag: the hand drops away from the face, but not so far that it would go under the cloth.
   const aside: Vec3 = [M[0] + 0.5, M[1] - (side === 'me' ? 0.65 : 0.1), M[2] - 0.15];
   const at = (t: number, pos: Vec3, turn: typeof LIT): Key => ({ t, ...turn, pos });
-  const emberAt_ = (t: number, target: Vec3): Key => ({ t, ...handAt(target, CIG_EMBER, facing(side, LIT)) });
-  // The far seat's hand has to stand more upright at the mouth, or the end of the cigarette would be behind the cut-out.
-  const filterAt = (t: number, target: Vec3): Key => ({ t, ...handAt(target, CIG_FILTER, facing(side, side === 'me' ? DRAG : { ...DRAG, pitch: 1.4 })) });
-  const flameAt = (t: number, target: Vec3): Key => ({ t, ...handAt(target, FLAME_AT, facing(side, FLICK)) });
+  const emberAt_ = (t: number, target: Vec3): Key => ({ t, ...handAt(target, CIG_EMBER, LIT) });
+  // Both seats use the same turns in their own terms: the palm towards the face and the cigarette pointing out and a little to the side.
+  // The far seat is that picture turned half way round, so its cigarette points at you and not into the cut-out.
+  const filterAt = (t: number, target: Vec3): Key => ({ t, ...handAt(target, CIG_FILTER, DRAG) });
+  const flameAt = (t: number, target: Vec3): Key => ({ t, ...handAt(target, FLAME_AT, FLICK) });
   if (hand === 'main') {
     return [
-      at(0, ready, facing(side, LIT)),
+      at(0, ready, LIT),
       emberAt_(900, L),
       emberAt_(1700, L),
       filterAt(2350, M),
@@ -99,12 +117,12 @@ function keysFor(side: 'me' | 'opp', hand: 'main' | 'off'): Key[] {
     ];
   }
   return [
-    at(0, ready, facing(side, FLICK)),
+    at(0, ready, FLICK),
     flameAt(800, near(-0.5, -0.1, 0.2)),
     flameAt(1250, L),
     flameAt(1550, near(-0.15, -0.05, 0.05)),
-    at(2100, ready, facing(side, FLICK)),
-    at(SMOKE_MS, ready, facing(side, FLICK)),
+    at(2100, ready, FLICK),
+    at(SMOKE_MS, ready, FLICK),
   ];
 }
 
@@ -116,8 +134,8 @@ export function smokePose(side: 'me' | 'opp', hand: 'main' | 'off', ms: number, 
   const keys = keysFor(side, hand);
   const at = motion ? Math.min(Math.max(ms, 0), SMOKE_MS) : hand === 'main' ? 3050 : SMOKE_MS;
   const base = sampleKeys(keys, at);
-  if (hand === 'main') return { ...base, fingers: CIG_FINGERS, thumb: 0.65, thumbOut: 0.2 };
-  return { ...base, thumb: 0.2, thumbOut: 0.05 };
+  if (hand === 'main') return { ...base, fingers: CIG_FINGERS, thumb: 0.5, thumbOut: 0.1 };
+  return { ...base, fingers: FIST_FINGERS, thumb: 0.5, thumbOut: 0.1 };
 }
 
 /** Where the glowing end is, `ms` in, in the table's own terms for that seat. The wisp comes out of here. */

@@ -24,8 +24,8 @@ export interface CheerState {
 
 /** How long a raised glass waits for an answer before it is put down again. */
 export const CHEER_OFFER_MS = 15_000;
-/** How long an accepted toast stays on the table: the whole of the clink and the sip, with room to spare. */
-export const CHEER_CLINK_MS = 7_000;
+/** How long an accepted toast stays on the table: the whole of the clink and putting the glasses back, with room to spare. */
+export const CHEER_CLINK_MS = 6_500;
 /** How long "not now" is shown. */
 export const CHEER_DECLINED_MS = 2_600;
 /** Fewest ms between one player's offers, and the most in a minute. They stop a thumb on the button from nagging. */
