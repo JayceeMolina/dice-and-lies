@@ -1,12 +1,13 @@
 import { CARD_DEFS, CATEGORIES } from './cards';
 import { newPile, shuffle } from './pile';
-import { DIE_SIDES, REFRESH_AFTER_ROUNDS, lossesToChance, roundConfig } from './config';
+import { DIE_SIDES, FORTUNE_REWARD, REFRESH_AFTER_ROUNDS, lossesToChance, roundConfig } from './config';
 import { Rng } from './rng';
 import type {
   Action,
   Card,
   CardParams,
   DieRef,
+  FortuneCall,
   GameEvent,
   MatchState,
   MatchView,
@@ -42,6 +43,7 @@ function blankPlayer(): PlayerState {
     stalled: false,
     rerolled: false,
     comeback: false,
+    kept: [],
   };
 }
 
@@ -60,6 +62,15 @@ export interface MatchOptions {
    * cannot be replayed from its seed.
    */
   rng?: Rng;
+}
+
+const FORTUNE_CALLS: readonly FortuneCall[] = ['above', 'below', 'exact'];
+
+/** Whether a Fortune call was right, given the opponent's total as it was scored. */
+function fortuneHit(call: FortuneCall, oppTotal: number, target: number): boolean {
+  if (call === 'above') return oppTotal > target;
+  if (call === 'below') return oppTotal < target;
+  return oppTotal === target;
 }
 
 const JAMMED = 'You are jammed: you cannot play or set down cards this turn. Cards already face down still work.';
@@ -134,7 +145,7 @@ export class Match {
         if (action.player !== s.active) return fail('It is not your turn.');
         if (action.type === 'play') return this.doPlay(action.player, action.cardId, action.params ?? {});
         if (action.type === 'flip') return this.doFlip(action.player, action.cardId, action.params ?? {});
-        if (action.type === 'setFaceDown') return this.doSetFaceDown(action.player, action.cardId, action.linkedDie);
+        if (action.type === 'setFaceDown') return this.doSetFaceDown(action.player, action.cardId, action.linkedDie, action.call);
         if (action.type === 'reroll') return this.doReroll(action.player, action.dice);
         return this.doPass(action.player);
       }
@@ -183,10 +194,13 @@ export class Match {
       const pl = s.players[p];
       pl.dice = Array.from({ length: cfg.dice }, () => this.rng.int(1, DIE_SIDES));
       pl.visibleDie = this.rng.int(0, cfg.dice - 1);
-      // Cards you were dealt but never played go back into your pile. Only played cards are used up.
-      const pile = s.piles[p];
-      pile.draw.push(...pl.hand.map((c) => c.name), ...pl.faceDown.map((f) => f.card.name));
-      pl.hand = [];
+      // Cards you were dealt but never played stay in your hand, face-down ones included, and this round's cards are
+      // dealt on top of them. Only played cards are used up. A Fortune that took effect when the last round was scored
+      // counts as played.
+      for (const f of pl.faceDown) if (f.call !== null) s.piles[p].used.push({ name: f.card.name, round: s.round - 1 });
+      const kept = [...pl.hand, ...pl.faceDown.filter((f) => f.call === null).map((f) => f.card)];
+      pl.hand = kept;
+      pl.kept = kept.map((c) => c.id);
       pl.faceDown = [];
       pl.lockedAll = Array(cfg.dice).fill(false);
       pl.lockedByDesperation = Array(cfg.dice).fill(false);
@@ -326,7 +340,7 @@ export class Match {
     return { ok: true, events };
   }
 
-  private doSetFaceDown(player: PlayerId, cardId: number, linkedDie?: number): Result {
+  private doSetFaceDown(player: PlayerId, cardId: number, linkedDie?: number, call?: FortuneCall): Result {
     if (this.state.players[player].jammed) return fail(JAMMED);
     const me = this.state.players[player];
     const idx = me.hand.findIndex((c) => c.id === cardId);
@@ -334,6 +348,12 @@ export class Match {
 
     const card = me.hand[idx];
     let link: number | null = null;
+    let fortune: FortuneCall | null = null;
+    if (card.name === 'Fortune') {
+      // Chosen now, kept secret, and it takes effect on its own when the round is scored, as it would if played.
+      if (call === undefined || !FORTUNE_CALLS.includes(call)) return fail('Call above, below or exactly on the target before you set it down.');
+      fortune = call;
+    }
     if (CARD_DEFS[card.name].needsLink) {
       if (linkedDie === undefined || !Number.isInteger(linkedDie) || linkedDie < 0 || linkedDie >= me.dice.length) {
         return fail('Choose one of your dice to link this card to.');
@@ -342,7 +362,7 @@ export class Match {
     }
 
     me.hand.splice(idx, 1);
-    me.faceDown.push({ card, linkedDie: link });
+    me.faceDown.push({ card, linkedDie: link, call: fortune });
     const events: GameEvent[] = [{ type: 'cardSetFaceDown', player }];
     this.spendAction();
     this.finishAction(player, events);
@@ -377,6 +397,7 @@ export class Match {
     if (CARD_DEFS[card.name].category === 'defense') {
       return fail('A defense can only be flipped to answer an offensive card.');
     }
+    if (card.name === 'Fortune') return fail('A Fortune set face down takes effect on its own when the round is scored.');
 
     const built = this.build(player, card, params);
     if (!built.ok) return fail(built.error);
@@ -596,7 +617,7 @@ export class Match {
         return ok();
       }
       case 'Fortune': {
-        if (params.call !== 'above' && params.call !== 'below') return bad('Call above or below.');
+        if (params.call === undefined || !FORTUNE_CALLS.includes(params.call)) return bad('Call above, below or exactly on the target.');
         return ok();
       }
       case 'Stall': {
@@ -763,17 +784,23 @@ export class Match {
 
     const rewards: [number, number] = [0, 0];
     for (const p of [0, 1] as PlayerId[]) {
-      rewards[p] += s.players[p].readBonus;
+      const pl = s.players[p];
+      // A Fortune that was set face down and never played takes effect now, the same as one played face up.
+      for (const f of pl.faceDown) {
+        if (f.card.name !== 'Fortune' || f.call === null) continue;
+        pl.fortunes.push(f.call);
+        pl.calls.push({ card: 'Fortune', call: f.call, outcome: 'pending', oppTotal: null });
+      }
+      rewards[p] += pl.readBonus;
       const oppTotal = scored[other(p)];
-      for (const call of s.players[p].fortunes) {
-        const correct = call === 'above' ? oppTotal > s.target : oppTotal < s.target;
-        if (correct) rewards[p] += 1;
+      for (const call of pl.fortunes) {
+        if (fortuneHit(call, oppTotal, s.target)) rewards[p] += FORTUNE_REWARD[call];
       }
       // Each Fortune call was recorded when its card was played, so it settles on the same rule as the reward.
-      for (const call of s.players[p].calls) {
+      for (const call of pl.calls) {
         if (call.card === 'Fortune') {
           call.oppTotal = oppTotal;
-          call.outcome = (call.call === 'above' ? oppTotal > s.target : oppTotal < s.target) ? 'hit' : 'miss';
+          call.outcome = fortuneHit(call.call, oppTotal, s.target) ? 'hit' : 'miss';
         } else if (call.card === 'Double Agent' && call.outcome === 'pending') {
           call.outcome = 'expired';
         }
@@ -842,6 +869,7 @@ export class Match {
         dice: me.dice.map((v, i) => (me.blind[i] ? null : v)),
         visibleDie: me.visibleDie,
         hand: [...me.hand],
+        kept: me.hand.filter((c) => me.kept.includes(c.id)).map((c) => c.id),
         faceDown: me.faceDown.map((f) => ({ ...f })),
         losses: me.losses,
         lockedAll: [...me.lockedAll],

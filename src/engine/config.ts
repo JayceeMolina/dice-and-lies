@@ -31,3 +31,10 @@ export function lossesToChance(losses: number): number {
   if (losses >= 6) return 1;
   return 1 / (7 - Math.max(1, losses));
 }
+
+/**
+ * How much a correct Fortune takes off your distance. Above or below the target happens about as often as not, so it is
+ * worth 1. Landing exactly on it happens about one time in ten, and it is the call that saves you when your opponent
+ * could not be beaten, so it is worth 3.
+ */
+export const FORTUNE_REWARD = { above: 1, below: 1, exact: 3 } as const;

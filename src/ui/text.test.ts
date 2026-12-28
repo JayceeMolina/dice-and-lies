@@ -68,6 +68,22 @@ describe('callNote', () => {
     );
     expect(callNote({ card: 'Fortune', call: 'above', outcome: 'miss', oppTotal: 10 }, 10).short).toBe('Fortune missed: their total is 10');
   });
+
+  it('describes an exact Fortune, which is worth 3', () => {
+    expect(callNote({ card: 'Fortune', call: 'exact', outcome: 'pending', oppTotal: null }, 10).detail).toBe(
+      'You called exactly on the target. It is settled when the round is scored.',
+    );
+    expect(callNote({ card: 'Fortune', call: 'exact', outcome: 'hit', oppTotal: 10 }, 10)).toMatchObject({
+      tone: 'hit',
+      detail: 'Their total counted as 10, on the target. Your distance drops by 3.',
+    });
+    expect(callNote({ card: 'Fortune', call: 'exact', outcome: 'miss', oppTotal: 11 }, 10).detail).toBe(
+      'Their total counted as 11, above the target. You called exactly on the target.',
+    );
+    expect(callNote({ card: 'Fortune', call: 'exact', outcome: 'hit', oppTotal: 10 }, 10, 'them').detail).toBe(
+      'Your total counted as 10, on the target. Their distance dropped by 3.',
+    );
+  });
 });
 
 describe('callNote for the opponent', () => {

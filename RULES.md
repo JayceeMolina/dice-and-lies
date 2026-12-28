@@ -18,6 +18,7 @@ Two players. Each round both roll dice and try to land closest to a random targe
 - The first player alternates every round (random in round 1).
 - The loser of the previous round is dealt **1 extra card** (comeback bonus, one time only).
 - Cards come from your own pile (see below), not from a shared deck.
+- **Cards you did not use stay in your hand.** Whatever you were dealt and never played (in your hand or face down) is still yours next round, and the new round's cards are dealt on top of it. So a round-3 hand is the cards you kept plus 6 new ones (plus 1 if you lost the round before). Your hand is shown with the kept cards marked, and your opponent can see how many cards you hold, never which.
 
 ## Your pile, and counting cards
 
@@ -25,7 +26,7 @@ Every player has **their own pile of cards**, and both piles hold exactly the sa
 
 - **You are dealt at random from your own pile.** Your opponent is dealt from theirs. One player getting lucky never takes a card away from the other: both players can hold a Peek in the same round, and nobody can ever hold more copies of a card than it has.
 - **A card you play is used up for a while.** It is out of your pile for the rest of that round and the next two, and it is shuffled back in when the third round after it begins. A card played in round 2 is back in your pile for round 5.
-- **A card you were dealt but never played is not used up.** At the end of the round, every unplayed card (in your hand or face down) goes back into your pile, and the pile is shuffled.
+- **A card you were dealt but never played is not used up.** It leaves your pile when it is dealt and stays in your hand until you play it, so it is never dealt to you twice. (A face-down card that was never played is shown when the round ends, and then it is back in your hand.)
 - **Counting.** There is nothing on screen that does the sums for you: the table names each card as it is played, and the Guide says how many copies each card has. So if your opponent has played their only Peek, you know they cannot be holding another until it comes back, and you can plan around that. When used cards come back, a line on the table says so.
 - If a pile ever runs completely dry in the middle of a round (Double Agent draws one card for you), everything you have used comes back at once.
 
@@ -83,7 +84,7 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | Prediction | Read | 4 | Guess a hidden opposing die. If correct, reduce your distance by 2. |
 | Prediction | Peek | 1 | Pick one of your opponent's hidden dice and see it for the rest of the round, even if it changes. |
 | Prediction | Double Agent | 3 | Name the category of your opponent's next revealed card. If correct, draw 1 card. |
-| Prediction | Fortune | 4 | Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1. |
+| Prediction | Fortune | 4 | Call where your opponent's final total lands: **above** the target, **below** it, or **exactly on** it. Above or below: if correct, reduce your distance by 1. Exactly on it: reduce it by 3. Set face down, you choose the call when you set it down and it takes effect on its own when the round is scored. |
 | Sabotage | Curse | 4 | Choose an opposing die. It is rerolled. |
 | Sabotage | Distortion | 3 | Reroll a hidden opposing die. Its owner cannot see the result until the reveal. |
 | Sabotage | Corruption | 3 | Reroll 2 random opposing dice. |
@@ -101,6 +102,10 @@ A defender sees only their own dice as targets of an attack, never which of the 
 
 **Face-down cards can be defenses, plays or bluffs.** Defenses can only be played face down and flip only to answer an offensive card. Any other card can be set face down and played on a later turn: that costs an action, exactly like playing it from your hand, and it takes effect (and opens an answer window if it is offensive) as normal. A face-down card that is never played is a bluff, and is shown when the round ends. Cards a player plays face up from their hand take effect at once.
 
+**A Fortune set face down** is chosen the same way as one played: you pick above, below or exactly on the target when you set it down, nobody sees the call, and it takes effect **on its own when the round is scored**, whether or not you ever flip it. So there is nothing to flip, and it cannot be flipped. It counts as played (it is used up like any played card) and it works even when you are Jammed, since it is already down. To the other player it is one more face-down card: it looks the same as a defense or a bluff.
+
+**What the other player can see of your face-down cards is how many there are, and nothing else.** Not which die a defense guards, not whether it is a defense, a Fortune or a bluff: setting one down looks, sounds and reads the same whatever it is, and the pause when you play an attack is the same whether or not they could answer it. A test checks this.
+
 ## On the table
 
 So nobody loses track of what just happened, a strip of tab paper on the left of the board lists recent events for both players, newest first (on narrow screens it becomes a tape above the board). Your lines and your opponent's are in different ink, always with the name as well, a card's category is marked under its name, and a card that was blocked is struck off and stamped with what stopped it. Each card is named **after it has taken effect**, so an attack stays unnamed while its target is still deciding. If a flipped defense answered it, that defense is named too. The list never shows dice, values, guesses, calls, targets, Read results or what is still face down (your own calls are told to you alone, see below). It also shows passes, face-down sets, a free reroll of the visible die, a Double Agent that guessed right, and which cards came back into each player's pile at the start of a round (by name, since they were already shown when played).
@@ -111,7 +116,7 @@ Read, Double Agent and Fortune are calls, and the game tells you how each one we
 
 - **Read** is settled the moment it takes effect. A hit means that opposing die really is the number you named, a miss means it is not, so a Read also tells you something about that die. If a Nullify cancels it, you are told it was blocked and you learn nothing.
 - **Double Agent** waits. It is settled when your opponent next reveals a card, face up or by flipping a defense. You see which card it was and whether its category matched. A hit draws you a card. If they show no card before the round ends, it expires.
-- **Fortune** waits until the round is scored. Then it shows the opponent's total as it counted (after any Fate Swap) and whether your call was right.
+- **Fortune** waits until the round is scored. Then it shows the opponent's total as it counted (after any Fate Swap) and whether your call was right. "Exactly on the target" is right only when that total equals the target. Exactly on is the hardest call to land, which is why it pays 3 instead of 1.
 
 Each call is listed in your seat, waiting or settled, and when one settles a caption appears on the table and a short sound plays, for you only. Your opponent never sees your calls during the round. The only public trace is the existing "draw" entry when a Double Agent hits. When the round is scored, the result panel lists every call from both players and how it went.
 

@@ -36,10 +36,15 @@ export interface Card {
   name: CardName;
 }
 
+/** What a Fortune calls: the opponent's final total lands above the target, below it, or exactly on it. */
+export type FortuneCall = 'above' | 'below' | 'exact';
+
 export interface FaceDownCard {
   card: Card;
   /** Secret die link for die-specific defenses. Null for every other card. */
   linkedDie: number | null;
+  /** A Fortune set face down carries the call chosen when it was set down. Null for every other card. */
+  call: FortuneCall | null;
 }
 
 export interface DieRef {
@@ -60,7 +65,7 @@ export interface CardParams {
   /** Double Agent: the category you predict. */
   category?: CardCategory;
   /** Fortune: where you think the opponent's final total lands. */
-  call?: 'above' | 'below';
+  call?: FortuneCall;
 }
 
 export interface PlayerState {
@@ -81,7 +86,7 @@ export interface PlayerState {
   /** Peek: the opponent has looked at this die and keeps seeing its value for the rest of the round, even if it changes. Never shown to the owner. */
   exposed: boolean[];
   readBonus: number;
-  fortunes: Array<'above' | 'below'>;
+  fortunes: FortuneCall[];
   /** Read, Double Agent and Fortune played this round and how each turned out. Private until the round ends. */
   calls: Call[];
   jammed: boolean;
@@ -91,6 +96,8 @@ export interface PlayerState {
   rerolled: boolean;
   /** Lost the last round: draws 1 extra card when the next round starts. */
   comeback: boolean;
+  /** Ids of the cards that were not played last round and stayed in this player's hand, so a screen can mark them. */
+  kept: number[];
 }
 
 export interface Plan {
@@ -143,7 +150,7 @@ export type Call =
     }
   | {
       card: 'Fortune';
-      call: 'above' | 'below';
+      call: FortuneCall;
       /** Settled when the round is scored. */
       outcome: 'pending' | 'hit' | 'miss';
       /** The opponent's total as scored (after Fate Swap), once the round is scored. */
@@ -176,7 +183,8 @@ export type Phase =
  * One player's own pile of cards. Every player starts with the same cards (see `copies` on each card), shuffled on
  * their own, so one player's luck never takes a card away from the other. Cards come off the top of `draw`. A card
  * you play goes to `used` and is out of your pile for the next two rounds, then it is shuffled back in. Cards you
- * were dealt but did not play go back into `draw` when the round ends.
+ * were dealt but did not play are not in the pile at all: they stay in your hand for the next round, and the new
+ * round's cards are dealt on top of them.
  */
 export interface PlayerPile {
   draw: CardName[];
@@ -212,8 +220,9 @@ export interface MatchState {
 
 export type Action =
   | { type: 'play'; player: PlayerId; cardId: number; params?: CardParams }
-  | { type: 'setFaceDown'; player: PlayerId; cardId: number; linkedDie?: number }
-  /** Play a card you set face down earlier. Costs an action, like playing it from your hand. Defenses cannot be flipped this way. */
+  /** `linkedDie` is for the defenses that guard a die. `call` is for a Fortune, which takes effect on its own when the round is scored. */
+  | { type: 'setFaceDown'; player: PlayerId; cardId: number; linkedDie?: number; call?: FortuneCall }
+  /** Play a card you set face down earlier. Costs an action, like playing it from your hand. Defenses and Fortunes cannot be flipped this way. */
   | { type: 'flip'; player: PlayerId; cardId: number; params?: CardParams }
   /** Free reroll: once per round, on your turn, costs no action. */
   | { type: 'reroll'; player: PlayerId; dice: number[] }
@@ -291,6 +300,8 @@ export interface MatchView {
     dice: Array<number | null>;
     visibleDie: number;
     hand: Card[];
+    /** Ids of the cards in your hand that you kept from last round. */
+    kept: number[];
     faceDown: FaceDownCard[];
     losses: number;
     lockedAll: boolean[];

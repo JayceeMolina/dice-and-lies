@@ -18,15 +18,15 @@ const BASICS: Array<[string, string]> = [
   ],
   [
     'Drawing cards',
-    'Each player has their own pile, and both piles hold the same cards. Every card has a fixed number of copies, shown below: the stronger the card, the fewer copies. Each round you are dealt cards at random from your own pile and your opponent is dealt from theirs, so one player being lucky never takes a card away from the other.',
+    'Each player has their own pile, and both piles hold the same cards. Every card has a fixed number of copies, shown below: the stronger the card, the fewer copies. Each round you are dealt cards at random from your own pile and your opponent is dealt from theirs, so one player being lucky never takes a card away from the other. A card you did not use stays in your hand: next round you keep it and are dealt the new cards on top.',
   ],
   [
     'Counting cards',
-    'A card you play is used up for a while: it stays out of your pile for the rest of that round and the next two, then it is shuffled back in. A card played in round 2 is back for round 5. Cards you were dealt but never played go straight back into your pile when the round ends. So when your opponent has played the only copy of a card, they cannot be holding another until it comes back. The table names every card as it is played, and says when cards come back, so keep count.',
+    'A card you play is used up for a while: it stays out of your pile for the rest of that round and the next two, then it is shuffled back in. A card played in round 2 is back for round 5. Cards you were dealt but never played are not used up: you keep them in your hand for the next round, so a hand grows by what you leave unplayed. So when your opponent has played the only copy of a card, they cannot be holding another until it comes back. The table names every card as it is played, and says when cards come back, so keep count.',
   ],
   [
     'Face-down cards',
-    'Set as many as you like. Your opponent sees that you set one, never what it is or which die it guards. A defense flips only to answer an offensive card, and you choose when. Any other card can be played on a later turn for one action, or left face down as a bluff until the round ends.',
+    'Set as many as you like. Your opponent sees that you set one, never what it is or which die it guards. A defense flips only to answer an offensive card, and you choose when. Any other card can be played on a later turn for one action, or left face down as a bluff until the round ends, when it is shown and goes back to your hand. A Fortune is the exception: you choose its call when you set it down, and it takes effect on its own when the round is scored.',
   ],
   [
     'Offensive cards',

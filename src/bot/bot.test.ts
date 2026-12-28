@@ -27,6 +27,39 @@ describe('Bot', () => {
     }
   });
 
+  it('does not give away a defense by setting it face down', () => {
+    // A card going down must tell you nothing: the bot sets cards down just as often whether or not it holds a defense,
+    // and what it sets down is a defense no more than about half the time.
+    let down = 0;
+    let defenses = 0;
+    const turns = { withDefense: 0, withoutDefense: 0 };
+    const sets = { withDefense: 0, withoutDefense: 0 };
+    for (let seed = 1; seed <= 60; seed++) {
+      const m = new Match({ seed });
+      const bots = [new Bot(0, new Rng(seed * 31)), new Bot(1, new Rng(seed * 57))];
+      for (let steps = 0; m.state.phase !== 'matchOver' && steps < 5000; steps++) {
+        if (m.state.phase === 'roulette') { m.dispatch({ type: 'spinRoulette' }); continue; }
+        if (m.state.phase === 'betweenRounds') { m.dispatch({ type: 'nextRound' }); continue; }
+        const action = bots.map((b) => b.choose(m.viewFor(b.player))).find((a) => a !== null);
+        if (!action) break;
+        if ('player' in action && action.type !== 'respond') {
+          const hand = m.state.players[action.player].hand;
+          const key = hand.some((c) => CARD_DEFS[c.name].category === 'defense') ? 'withDefense' : 'withoutDefense';
+          turns[key]++;
+          if (action.type === 'setFaceDown') {
+            sets[key]++;
+            down++;
+            if (CARD_DEFS[hand.find((c) => c.id === action.cardId)!.name].category === 'defense') defenses++;
+          }
+        }
+        m.dispatch(action);
+      }
+    }
+    expect(down).toBeGreaterThan(300);
+    expect(defenses / down).toBeLessThan(0.6);
+    expect(Math.abs(sets.withDefense / turns.withDefense - sets.withoutDefense / turns.withoutDefense)).toBeLessThan(0.05);
+  });
+
   it('does nothing when it is not its move', () => {
     const m = new Match({ seed: 5 });
     const waiting = m.state.active === 0 ? 1 : 0;

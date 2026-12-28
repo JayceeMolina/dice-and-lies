@@ -1,4 +1,5 @@
 import { CARD_DEFS } from '../engine/cards';
+import { FORTUNE_REWARD } from '../engine/config';
 import type { Call, CardName, GameEvent, PlayerId } from '../engine/types';
 import { CATEGORY_LABELS } from './cardInputs';
 
@@ -125,15 +126,17 @@ export function callNote(call: Call, target: number, whose: 'you' | 'them' = 'yo
       return { tone: 'miss', title: 'Double Agent missed', detail: `${who} showed ${call.shown}, a ${got} card, not ${wanted}.`, short: `Double Agent missed: ${call.shown} is ${got}` };
     }
     case 'Fortune': {
+      const wanted = call.call === 'exact' ? 'exactly on the target' : `${call.call} the target`;
       if (call.outcome === 'pending') {
-        return { tone: 'wait', title: 'Fortune waiting', detail: `You called ${call.call} the target. It is settled when the round is scored.`, short: 'Fortune waiting' };
+        return { tone: 'wait', title: 'Fortune waiting', detail: `You called ${wanted}. It is settled when the round is scored.`, short: 'Fortune waiting' };
       }
       const total = call.oppTotal ?? 0;
       const where = total > target ? 'above' : total < target ? 'below' : 'on';
       const counted = `${mine ? 'Their' : 'Your'} total counted as ${total}, ${where === 'on' ? 'on the target' : `${where} the target`}.`;
+      const drop = FORTUNE_REWARD[call.call];
       return call.outcome === 'hit'
-        ? { tone: 'hit', title: 'Fortune hit', detail: `${counted} ${mine ? 'Your' : 'Their'} distance ${mine ? 'drops' : 'dropped'} by 1.`, short: `Fortune hit: their total is ${total}` }
-        : { tone: 'miss', title: 'Fortune missed', detail: `${counted} ${mine ? 'You' : 'They'} called ${call.call}.`, short: `Fortune missed: their total is ${total}` };
+        ? { tone: 'hit', title: 'Fortune hit', detail: `${counted} ${mine ? 'Your' : 'Their'} distance ${mine ? 'drops' : 'dropped'} by ${drop}.`, short: `Fortune hit: their total is ${total}` }
+        : { tone: 'miss', title: 'Fortune missed', detail: `${counted} ${mine ? 'You' : 'They'} called ${call.call === 'exact' ? wanted : call.call}.`, short: `Fortune missed: their total is ${total}` };
     }
   }
 }

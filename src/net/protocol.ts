@@ -1,5 +1,5 @@
 import { CATEGORIES } from '../engine/cards';
-import type { Action, CardParams, MatchView, PlayerId } from '../engine/types';
+import type { Action, CardParams, FortuneCall, MatchView, PlayerId } from '../engine/types';
 import type { FeedEntry, Shot } from '../ui/text';
 import type { CheerState } from './cheer';
 import type { EmoteSlot } from './emotes';
@@ -112,10 +112,16 @@ function cleanParams(raw: unknown): CardParams | null {
     out.category = input.category as CardParams['category'];
   }
   if (input.call !== undefined) {
-    if (input.call !== 'above' && input.call !== 'below') return null;
-    out.call = input.call;
+    const call = cleanCall(input.call);
+    if (call === null) return null;
+    out.call = call;
   }
   return out;
+}
+
+/** The three things a Fortune can call. Anything else is not a call. */
+function cleanCall(raw: unknown): FortuneCall | null {
+  return raw === 'above' || raw === 'below' || raw === 'exact' ? raw : null;
 }
 
 /**
@@ -137,9 +143,18 @@ export function cleanAction(raw: unknown, seat: PlayerId): Action | null {
     case 'setFaceDown': {
       const cardId = int(a.cardId);
       if (cardId === null) return null;
-      if (a.linkedDie === undefined) return { type: 'setFaceDown', player: seat, cardId };
-      const linkedDie = int(a.linkedDie, 0, 20);
-      return linkedDie === null ? null : { type: 'setFaceDown', player: seat, cardId, linkedDie };
+      const out: Extract<Action, { type: 'setFaceDown' }> = { type: 'setFaceDown', player: seat, cardId };
+      if (a.linkedDie !== undefined) {
+        const linkedDie = int(a.linkedDie, 0, 20);
+        if (linkedDie === null) return null;
+        out.linkedDie = linkedDie;
+      }
+      if (a.call !== undefined) {
+        const call = cleanCall(a.call);
+        if (call === null) return null;
+        out.call = call;
+      }
+      return out;
     }
     case 'reroll': {
       if (!Array.isArray(a.dice) || a.dice.length < 1 || a.dice.length > 10) return null;

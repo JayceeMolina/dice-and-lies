@@ -45,7 +45,7 @@ export const CARD_DEFS: Record<CardName, CardDef> = {
   Read: def('Read', 'prediction', 'Guess a hidden opposing die. If correct, reduce your distance by 2.', { offensive: true, copies: 4 }),
   Peek: def('Peek', 'prediction', 'Pick one of your opponent\'s hidden dice and see it for the rest of the round, even if it changes.', { copies: 1 }),
   'Double Agent': def('Double Agent', 'prediction', "Name the category of your opponent's next revealed card. If correct, draw 1 card.", { copies: 3 }),
-  Fortune: def('Fortune', 'prediction', "Call whether your opponent's final total is above or below the target. If correct, reduce your distance by 1.", { copies: 4 }),
+  Fortune: def('Fortune', 'prediction', "Call your opponent's final total: above the target, below it, or exactly on it. Right on above or below: your distance drops by 1. Right on exactly: by 3.", { copies: 4 }),
   Curse: def('Curse', 'sabotage', 'Choose an opposing die. It is rerolled.', { offensive: true, copies: 4 }),
   Distortion: def('Distortion', 'sabotage', 'Reroll a hidden opposing die. Its owner cannot see the result until the reveal.', { offensive: true, copies: 3 }),
   Corruption: def('Corruption', 'sabotage', 'Reroll 2 random opposing dice.', { offensive: true, copies: 3 }),

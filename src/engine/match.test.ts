@@ -117,7 +117,8 @@ describe('round setup', () => {
     must(m.dispatch({ type: 'nextRound' }));
     expect(m.state.round).toBe(3);
     expect(m.state.players[0].dice).toHaveLength(4);
-    expect(m.state.players[0].hand).toHaveLength(6);
+    // Nobody played anything, so round 2's four cards are still here, with round 3's six dealt on top of them.
+    expect(m.state.players[0].hand).toHaveLength(4 + 6);
     expect(m.state.actionsLeft).toBe(2);
   });
 
@@ -282,7 +283,7 @@ describe('actions per turn', () => {
     const q2: PlayerId = p2 === 0 ? 1 : 0;
     const ot2 = give(m2, p2, 'Overtime');
     const nul = give(m2, q2, 'Nullify');
-    m2.state.players[q2].faceDown.push({ card: m2.state.players[q2].hand.pop()!, linkedDie: null });
+    m2.state.players[q2].faceDown.push({ card: m2.state.players[q2].hand.pop()!, linkedDie: null, call: null });
     const events = must(m2.dispatch({ type: 'play', player: p2, cardId: ot2 }));
     // Overtime is not an offensive card, so the opponent never gets a window to answer it.
     expect(hasEvent(events, 'responseRequired')).toBe(false);
@@ -546,7 +547,7 @@ describe('defenses', () => {
     setDice(m, 1, [4, 5, 6]);
     const d = give(m, 1, 'Dice Shield');
     const swap = give(m, 0, 'Swap');
-    m.state.players[1].faceDown.push({ card: m.state.players[1].hand.pop()!, linkedDie: 2 });
+    m.state.players[1].faceDown.push({ card: m.state.players[1].hand.pop()!, linkedDie: 2, call: null });
     expect(d).toBeGreaterThan(0);
     must(m.dispatch({ type: 'play', player: 0, cardId: swap, params: { die: 0, target: 2 } }));
     const respond = m.viewFor(1).respond;
@@ -692,7 +693,7 @@ describe('manipulation cards', () => {
     const m = setup();
     const jam = give(m, 0, 'Jam');
     const nul = give(m, 1, 'Nullify');
-    m.state.players[1].faceDown.push({ card: m.state.players[1].hand.pop()!, linkedDie: null });
+    m.state.players[1].faceDown.push({ card: m.state.players[1].hand.pop()!, linkedDie: null, call: null });
     must(m.dispatch({ type: 'play', player: 0, cardId: jam }));
     must(m.dispatch({ type: 'respond', player: 1, use: nul }));
     expect(m.state.players[1].jammed).toBe(false);
@@ -789,7 +790,7 @@ describe('prediction cards', () => {
     const m = setup();
     setDice(m, 1, [6, 4, 2]);
     const id = give(m, 0, 'Peek');
-    m.state.players[1].faceDown.push({ card: { id: m.state.nextCardId++, name: 'Nullify' }, linkedDie: null });
+    m.state.players[1].faceDown.push({ card: { id: m.state.nextCardId++, name: 'Nullify' }, linkedDie: null, call: null });
     must(m.dispatch({ type: 'play', player: 0, cardId: id, params: { target: 1 } }));
     expect(m.state.phase).not.toBe('response');
     m.state.active = 0;
@@ -946,7 +947,7 @@ describe('call outcomes', () => {
     setDice(m, 1, [6, 4, 2]);
     const read = give(m, 0, 'Read');
     const nul = m.state.nextCardId++;
-    m.state.players[1].faceDown.push({ card: { id: nul, name: 'Nullify' }, linkedDie: null });
+    m.state.players[1].faceDown.push({ card: { id: nul, name: 'Nullify' }, linkedDie: null, call: null });
     must(m.dispatch({ type: 'play', player: 0, cardId: read, params: { target: 1, guess: 4 } }));
     must(m.dispatch({ type: 'respond', player: 1, use: nul }));
     expect(m.viewFor(0).me.calls).toEqual([{ card: 'Read', target: 1, guess: 4, outcome: 'blocked' }]);
@@ -1104,7 +1105,7 @@ describe('public log, replays and timeouts', () => {
     const p = m.state.active;
     const q: PlayerId = p === 0 ? 1 : 0;
     const jam = give(m, q, 'Jam');
-    m.state.players[q].faceDown.push({ card: m.state.players[q].hand.pop()!, linkedDie: null });
+    m.state.players[q].faceDown.push({ card: m.state.players[q].hand.pop()!, linkedDie: null, call: null });
     const curse = give(m, p, 'Curse');
     must(m.dispatch({ type: 'play', player: p, cardId: curse, params: { target: 1 } }));
     expect(m.state.phase).toBe('response');

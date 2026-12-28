@@ -1,7 +1,7 @@
 import { CARD_DEFS } from '../engine/cards';
 import { DIE_SIDES } from '../engine/config';
 import type { Rng } from '../engine/rng';
-import type { Action, Card, CardCategory, CardName, CardParams, MatchView, PlayerId } from '../engine/types';
+import type { Action, Card, CardCategory, CardName, CardParams, FortuneCall, MatchView, PlayerId } from '../engine/types';
 
 /** A bot habit, not a rule: players may set any number of cards face down. */
 const BOT_MAX_FACE_DOWN = 2;
@@ -21,27 +21,30 @@ interface Option {
 }
 
 export interface BotOptions {
-  /** Chance (0 to 1) of setting a random card face down as a bluff when it has nothing better to do. */
-  bluff?: number;
+  /**
+   * Chance (0 to 1), each time it acts, that it sets a card face down. It is the same whatever the bot holds, so the
+   * other player cannot tell from a card going down that it was a defense.
+   */
+  setDown?: number;
 }
 
 /**
  * A simple opponent. It only ever sees a MatchView, the same information a
  * human player gets, so it cannot cheat. It estimates both totals, fixes its
  * own dice when it is far from the target (Loaded Dice when it gets it close),
- * sets defenses, and mixes in some sabotage, predictions and random bluffs.
+ * sets cards face down without letting on which ones are defenses, and mixes in some sabotage and predictions.
  * The engine's turn cap guarantees rounds end, so the bot needs no limit of its own.
  */
 export class Bot {
   private allInRound = 0;
-  private readonly bluff: number;
+  private readonly setDownChance: number;
 
   constructor(
     readonly player: PlayerId,
     private readonly rng: Rng,
     options: BotOptions = {},
   ) {
-    this.bluff = options.bluff ?? 0.2;
+    this.setDownChance = options.setDown ?? 0.22;
   }
 
   /** The action this bot wants to take right now, or null when it is not its move. */
@@ -62,11 +65,12 @@ export class Bot {
     const oppTotal = sum(opp.dice.map((d) => d ?? AVG));
     const oppDist = Math.abs(oppTotal - v.target);
 
-    // Cards it can play now: its hand (not while jammed), plus any non-defense card it set face down earlier.
+    // Cards it can play now: its hand (not while jammed), plus any card it set face down earlier that can still be played.
+    // Defenses wait for an attack, and a Fortune takes effect by itself when the round is scored.
     const options: Option[] = [
       ...(me.jammed ? [] : me.hand).map((card) => ({ card, down: false })),
       ...me.faceDown
-        .filter((f) => CARD_DEFS[f.card.name].category !== 'defense')
+        .filter((f) => CARD_DEFS[f.card.name].category !== 'defense' && f.call === null)
         .map((f) => ({ card: f.card, down: true })),
     ];
     const find = (name: CardName): Option | undefined => options.find((o) => o.card.name === name);
@@ -125,9 +129,12 @@ export class Bot {
       if (fixes.length > 0) return fixes[0].action;
     }
 
-    // 3. Set a defense face down.
-    const defense = me.hand.find((c) => CARD_DEFS[c.name].category === 'defense');
-    if (defense && !me.jammed && me.faceDown.length < BOT_MAX_FACE_DOWN && chance(0.75)) return this.setDown(defense, v);
+    // 3. Sometimes set a card face down. Whether it does never depends on what it is holding, and a defense is only about
+    //    as likely to be the card as any other, so a card going down tells the other player nothing about what it is.
+    if (!me.jammed && me.faceDown.length < BOT_MAX_FACE_DOWN && me.hand.length > 0 && chance(this.setDownChance)) {
+      const card = this.cardToSetDown(me.hand);
+      return this.setDown(card, v, this.fortuneCall(oppTotal, v.target));
+    }
 
     // 4. High-risk cards, only when the odds look right.
     const fateSwap = find('Fate Swap');
@@ -144,7 +151,7 @@ export class Bot {
 
     // 5. Predictions.
     const fortune = find('Fortune');
-    if (fortune && chance(0.7)) return act(fortune, { call: oppTotal > v.target ? 'above' : 'below' });
+    if (fortune && chance(0.7)) return act(fortune, { call: this.fortuneCall(oppTotal, v.target) });
     const peek = find('Peek');
     const unknown = hidden.filter((i) => opp.dice[i] === null);
     if (peek && unknown.length > 0 && chance(0.85)) return act(peek, { target: rng.pick(unknown) });
@@ -174,22 +181,31 @@ export class Bot {
     const stall = find('Stall');
     if (stall && v.actionsPerTurn >= 2 && chance(0.4)) return act(stall);
 
-    // 7. Sometimes set a random card face down as a bluff.
-    if (!me.jammed && me.faceDown.length < BOT_MAX_FACE_DOWN && me.hand.length > 0 && chance(this.bluff)) {
-      return this.setDown(rng.pick(me.hand), v);
-    }
-
     return null;
   }
 
-  private setDown(card: Card, v: MatchView): Action {
+  /** A defense a bit less than half the time when it holds one, and any other card otherwise, so a set-down card is a defense no more often than not. */
+  private cardToSetDown(hand: Card[]): Card {
+    const defenses = hand.filter((c) => CARD_DEFS[c.name].category === 'defense');
+    const others = hand.filter((c) => CARD_DEFS[c.name].category !== 'defense');
+    if (defenses.length > 0 && (others.length === 0 || this.rng.next() < 0.4)) return this.rng.pick(defenses);
+    return this.rng.pick(others);
+  }
+
+  /** Above or below the target by its estimate of the opponent's total, or exactly on it when the estimate says so. */
+  private fortuneCall(estimate: number, target: number): FortuneCall {
+    if (Math.abs(estimate - target) <= 0.5 && this.rng.next() < 0.6) return 'exact';
+    return estimate > target ? 'above' : 'below';
+  }
+
+  private setDown(card: Card, v: MatchView, call: FortuneCall = 'below'): Action {
     const dice = v.me.dice.length;
     const linkedDie = CARD_DEFS[card.name].needsLink
       ? this.rng.next() < 0.6
         ? v.me.visibleDie
         : this.rng.int(0, dice - 1)
       : undefined;
-    return { type: 'setFaceDown', player: this.player, cardId: card.id, linkedDie };
+    return { type: 'setFaceDown', player: this.player, cardId: card.id, linkedDie, ...(card.name === 'Fortune' ? { call } : {}) };
   }
 
   /**

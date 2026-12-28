@@ -1,6 +1,6 @@
 import { CARD_DEFS } from '../engine/cards';
 import { lossesToChance } from '../engine/config';
-import type { Action, Card, CardCategory, CardName, CardParams, MatchView, PlayerId } from '../engine/types';
+import type { Action, Card, CardCategory, CardName, CardParams, FortuneCall, MatchView, PlayerId } from '../engine/types';
 import { GRACE_MS } from '../net/protocol';
 import { buzz, buzzFor } from './device';
 import { recallShot, rememberShot } from './api';
@@ -464,9 +464,11 @@ function mine(ctx: Ctx): HTMLElement {
                 () => choose(f.card.id, true),
                 f.linkedDie !== null
                   ? `Guards die ${f.linkedDie + 1}`
-                  : CARD_DEFS[f.card.name].category === 'defense'
-                    ? 'Answers any offensive card'
-                    : 'Costs an action to play',
+                  : f.call !== null
+                    ? `Called ${CALL_WORDS[f.call]}`
+                    : CARD_DEFS[f.card.name].category === 'defense'
+                      ? 'Answers any offensive card'
+                      : 'Costs an action to play',
               ),
             ),
           ),
@@ -476,8 +478,15 @@ function mine(ctx: Ctx): HTMLElement {
       'div',
       { class: 'row hand' },
       h('h3', {}, 'Your hand'),
+      m.kept.length > 0
+        ? h('p', { class: 'muted kept-note' }, `${m.kept.length} kept from last round${m.hand.length > m.kept.length ? `, ${m.hand.length - m.kept.length} new` : ''}.`)
+        : null,
       m.hand.length > 0
-        ? h('div', { class: 'cards' }, ...m.hand.map((c) => cardEl(c, ui.selected?.cardId === c.id, () => choose(c.id, false))))
+        ? h(
+            'div',
+            { class: 'cards' },
+            ...m.hand.map((c) => cardEl(c, ui.selected?.cardId === c.id, () => choose(c.id, false), m.kept.includes(c.id) ? 'Kept from last round' : undefined)),
+          )
         : h('p', { class: 'muted' }, 'No cards left.'),
     ),
     cardPanel(ctx),
@@ -588,7 +597,7 @@ function panelPicks(ctx: Ctx, card: Card, down: boolean): PanelPicks {
     ui.params = { ...ui.params, ...patch };
     ctx.refresh();
   };
-  const answerOnly = down && def.category === 'defense';
+  const answerOnly = down && (def.category === 'defense' || card.name === 'Fortune');
   for (const kind of answerOnly ? [] : inputsFor(card.name)) {
     if (kind === 'die') {
       picks.mine = { off: (i) => v.me.lockedAll[i], current: ui.params.die, set: (i) => setParams({ die: i }) };
@@ -651,6 +660,9 @@ const dieOpts = (values: Array<number | null>, off: (i: number) => boolean): Opt
     content: h('span', { class: 'optdie' }, die(d, 'mini'), `Die ${i + 1}`),
   }));
 
+/** How a Fortune call reads in a sentence. */
+const CALL_WORDS: Record<FortuneCall, string> = { above: 'above the target', below: 'below the target', exact: 'exactly on the target' };
+
 const NUMBERS: Opt[] = [1, 2, 3, 4, 5, 6].map((n) => ({ value: n, content: String(n) }));
 
 function cardPanel(ctx: Ctx): HTMLElement | null {
@@ -673,7 +685,9 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
   const parts: Child[] = [h('h3', {}, card.name), h('p', {}, def.text)];
 
   const answerOnly = sel.down && def.category === 'defense';
-  for (const kind of answerOnly ? [] : inputsFor(card.name)) {
+  // A Fortune that is face down already has its call, and takes effect on its own: nothing more to choose or play.
+  const fortuneDown = sel.down && card.name === 'Fortune';
+  for (const kind of answerOnly || fortuneDown ? [] : inputsFor(card.name)) {
     switch (kind) {
       case 'die': {
         const pick = picks.mine;
@@ -709,9 +723,10 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
             [
               { value: 'above', content: 'Above the target' },
               { value: 'below', content: 'Below the target' },
+              { value: 'exact', content: 'Exactly on the target' },
             ],
             params.call,
-            (x) => set({ call: x as 'above' | 'below' }),
+            (x) => set({ call: x as FortuneCall }),
           ),
         );
         break;
@@ -728,7 +743,12 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
 
   const buttons: Child[] = [];
   if (sel.down) {
-    if (answerOnly) {
+    const downCard = v.me.faceDown.find((f) => f.card.id === card.id);
+    if (fortuneDown) {
+      parts.push(
+        h('p', {}, `You called ${downCard?.call ? CALL_WORDS[downCard.call] : 'a total'}. Nobody can see it. It takes effect on its own when the round is scored, so there is nothing left to play.`),
+      );
+    } else if (answerOnly) {
       parts.push(
         h('p', { class: 'muted' }, 'This defense can answer an offensive card. When one is played against you, you choose whether to flip it.'),
       );
@@ -747,16 +767,30 @@ function cardPanel(ctx: Ctx): HTMLElement | null {
         h('button', { class: 'primary', disabled: !ctx.myTurn || jammed, onclick: () => ctx.act({ type: 'play', player: ctx.you, cardId: card.id, params }) }, 'Play card'),
       );
     }
+    // A Fortune is set down with its call, and then takes effect on its own when the round is scored.
+    const needsCall = card.name === 'Fortune' && params.call === undefined;
     buttons.push(
       h(
         'button',
         {
-          disabled: !ctx.myTurn || jammed,
-          onclick: () => ctx.act({ type: 'setFaceDown', player: ctx.you, cardId: card.id, linkedDie: ui.link ?? undefined }),
+          disabled: !ctx.myTurn || jammed || needsCall,
+          onclick: () =>
+            ctx.act({
+              type: 'setFaceDown',
+              player: ctx.you,
+              cardId: card.id,
+              linkedDie: ui.link ?? undefined,
+              ...(card.name === 'Fortune' ? { call: params.call } : {}),
+            }),
         },
         'Set face down',
       ),
     );
+    if (card.name === 'Fortune') {
+      parts.push(
+        h('p', { class: 'muted' }, needsCall ? 'Choose a call first. Set face down, it takes effect when the round is scored, the same as played.' : 'Set face down, it takes effect when the round is scored, the same as played. Nobody sees your call.'),
+      );
+    }
   }
   buttons.push(
     h('button', { class: 'ghost', onclick: () => { ui.selected = null; ctx.refresh(); } }, 'Close'),
