@@ -11,7 +11,7 @@ import type { GameApi } from './game';
 import type { Shot } from './text';
 import { guideIsOpen, toggleGuide } from './guide';
 import { avatarSprite, categorySprite, glassSprite } from './sprites';
-import { callNote, odds, settledCalls, type FeedEntry } from './text';
+import { callNote, faceDownNote, odds, settledCalls, type FeedEntry } from './text';
 import { say } from './announce';
 import { DRINK_MS, VERDICT_AT_MS } from '../table3d/layout';
 import type { Picker, Pickers } from '../table3d/scene';
@@ -1134,7 +1134,6 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
       h('td', {}, r.rewards[p] > 0 ? `-${r.rewards[p]}` : '0'),
       h('td', { class: 'final' }, r.finalDistances[p]),
     );
-  const names = (cards: Card[]) => (cards.length > 0 ? cards.map((c) => c.name).join(', ') : 'none');
   // Every call from the round, both players', now that the dice are out and nothing can be given away.
   const them = ctx.you === 0 ? 1 : 0;
   const callItems = ([ctx.you, them] as PlayerId[]).flatMap((p) =>
@@ -1159,7 +1158,7 @@ function resultPanel(ctx: Ctx): HTMLElement | null {
     ),
     r.totals[0] !== r.scoredTotals[0] ? h('p', { class: 'muted' }, 'Fate Swap: the two totals traded places before scoring.') : null,
     callItems.length > 0 ? h('ul', { class: 'calls scored', label: 'Read, Double Agent and Fortune this round' }, ...callItems) : null,
-    h('p', { class: 'muted' }, `Still face down: you had ${names(r.revealedFaceDown[0])}; opponent had ${names(r.revealedFaceDown[1])}.`),
+    h('p', { class: 'muted' }, faceDownNote(r.revealedFaceDown, ctx.you)),
   );
 }
 

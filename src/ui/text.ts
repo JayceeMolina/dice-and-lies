@@ -1,6 +1,6 @@
 import { CARD_DEFS } from '../engine/cards';
 import { FORTUNE_REWARD } from '../engine/config';
-import type { Call, CardName, GameEvent, PlayerId } from '../engine/types';
+import type { Call, Card, CardName, GameEvent, PlayerId } from '../engine/types';
 import { CATEGORY_LABELS } from './cardInputs';
 
 /** "1 in 5", or "certain" when elimination is guaranteed. */
@@ -149,4 +149,21 @@ export function settledCalls(before: ReadonlyMap<string, string>, key: (i: numbe
     if (c.outcome !== 'pending' && was !== c.outcome) out.push(i);
   });
   return out;
+}
+
+/**
+ * What the round-result panel says about the cards left face down when the round was scored. `revealed` is by seat, and
+ * `you` is the seat reading it. Face-down cards that were never played go back to their owner's hand; a Fortune set face
+ * down took effect when the round was scored, so it is used up instead.
+ */
+export function faceDownNote(revealed: readonly [Card[], Card[]], you: PlayerId): string {
+  const names = (cards: Card[]) => (cards.length > 0 ? cards.map((c) => c.name).join(', ') : 'nothing');
+  const mine = revealed[you];
+  const theirs = revealed[you === 0 ? 1 : 0];
+  if (mine.length === 0 && theirs.length === 0) return 'Nothing was left face down.';
+  const spent = [...mine, ...theirs].some((c) => c.name === 'Fortune');
+  return (
+    `Left face down: you had ${names(mine)}; your opponent had ${names(theirs)}. ` +
+    `Cards not played go back to their owner's hand for the next round${spent ? ', except a Fortune, which was used up when the round was scored' : ''}.`
+  );
 }

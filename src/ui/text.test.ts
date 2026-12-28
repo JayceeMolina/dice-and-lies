@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../engine/types';
-import { callNote, feedItem, settledCalls } from './text';
+import { callNote, faceDownNote, feedItem, settledCalls } from './text';
 
 const curse = { id: 7, name: 'Curse' } as const;
 
@@ -111,5 +111,27 @@ describe('settledCalls', () => {
 
   it('reports a call once only', () => {
     expect(settledCalls(new Map([['k0', 'hit'], ['k1', 'hit']]), key, [read, agent('hit')])).toEqual([]);
+  });
+});
+
+describe('the note about cards left face down', () => {
+  const card = (id: number, name: 'Curse' | 'Dice Shield' | 'Fortune') => ({ id, name });
+
+  it('says unplayed cards go back to their owner, and puts each player on the right side', () => {
+    const revealed: [ReturnType<typeof card>[], ReturnType<typeof card>[]] = [[card(1, 'Curse')], [card(2, 'Dice Shield')]];
+    const asZero = faceDownNote(revealed, 0);
+    expect(asZero).toContain('you had Curse; your opponent had Dice Shield');
+    expect(asZero).toContain("go back to their owner's hand");
+    expect(asZero).not.toContain('Fortune');
+    // Seat 1 reads the same round from the other side.
+    expect(faceDownNote(revealed, 1)).toContain('you had Dice Shield; your opponent had Curse');
+  });
+
+  it('says a face-down Fortune is used up instead of going back', () => {
+    expect(faceDownNote([[card(1, 'Fortune'), card(3, 'Curse')], []], 0)).toContain('except a Fortune, which was used up');
+  });
+
+  it('says so when nothing was left face down', () => {
+    expect(faceDownNote([[], []], 1)).toBe('Nothing was left face down.');
   });
 });
