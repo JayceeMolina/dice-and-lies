@@ -500,7 +500,11 @@ export class Match {
         plan.swap = null;
       }
       if (blocked.length) events.push({ type: 'effectBlocked', refs: blocked });
-      if (fd.card.name === 'Lockdown') dp.lockedAll[linked] = true;
+      if (fd.card.name === 'Lockdown') {
+        dp.lockedAll[linked] = true;
+        // Now Lockdown holds the die, so a later Desperation cannot unlock it, even if it had locked it first.
+        dp.lockedByDesperation[linked] = false;
+      }
     }
 
     this.resolve(resolved, events);
