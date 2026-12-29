@@ -6,7 +6,7 @@ Each round, both players roll dice and try to land closest to a random target nu
 
 ## Status
 
-The rules engine is done and tested. You can play a full match against a simple bot, or play a friend over the internet or on the same Wi-Fi, in a pixel-art style, across a 3D bar table, with animated hands, cards and Drink Roulette.
+The rules engine is done and tested. You can play a full match against one of three bots (Regular, Drunkard or Bartender), or play a friend over the internet or on the same Wi-Fi, in a pixel-art style, across a 3D bar table, with animated hands, cards and Drink Roulette.
 
 | Step | What | State |
 | --- | --- | --- |
@@ -118,9 +118,11 @@ src/engine/
   match.test.ts tests, including 300 random full matches
   timers.test.ts tests for the clock
 src/bot/
-  bot.ts        the computer opponent; it only sees a MatchView, like a human
+  bot.ts        the computer opponent; it only sees a MatchView, like a human. Its skill is a handful of settings
+  levels.ts     the three bots: Regular (easy), Drunkard (medium), Bartender (hard), with their names, pictures and settings
   emote.ts      how the bot answers an emote or a raised glass and reacts to a round (cosmetic, tested)
   bot.test.ts   plays 60 bot-vs-bot matches and fails on any illegal move
+  levels.test.ts  every level plays legal matches, gives nothing away with a face-down card, and the harder ones win more
 src/net/
   protocol.ts   what the browser and server send each other, plus the cleaners for every incoming field
   rooms.ts      rooms, seats, tokens, the server-side clock and the shot and next-round flow

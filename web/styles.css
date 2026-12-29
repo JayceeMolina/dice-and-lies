@@ -424,6 +424,26 @@ button.emote-item.busy { opacity: .45; filter: grayscale(.6); }
 .avatars { display: flex; flex-wrap: wrap; gap: .5rem; margin: .3rem 0 .8rem; }
 .avatar-pick { width: 3.2rem; padding: .3rem !important; background: var(--ink) !important; border-color: var(--ink) !important; }
 .avatar-pick.on { outline: 4px solid var(--amber); outline-offset: 2px; }
+/* Choosing a bot to play: three characters side by side (stacked on a phone), the chosen one lit. */
+.rivals { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin: .3rem 0 .9rem; }
+button.rival { display: grid; justify-items: center; align-content: start; gap: .25rem; padding: .6rem .5rem .7rem; text-align: center; background: var(--plum); border-color: var(--ink); font-weight: 400; }
+button.rival.on { background: var(--panel); outline: 4px solid var(--amber); outline-offset: 2px; }
+button.rival .avatar { width: 4.6rem; padding: .3rem; margin-bottom: .2rem; }
+.rival-name { font: 700 1.35rem/1.1 var(--pixel); color: var(--cream); }
+.rival-level { padding: 0 .5rem; border-radius: 5px; border: 2px solid var(--ink); font: 700 .95rem/1.35 var(--pixel); color: var(--ink); }
+.rival-level.regular { background: var(--mint); }
+.rival-level.drunkard { background: var(--amber); }
+.rival-level.bartender { background: var(--cranberry); color: var(--cream); }
+.rival-blurb { font: 400 .88rem/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--muted); }
+button.rival.on .rival-blurb { color: var(--text); }
+@media (max-width: 520px) {
+  .rivals { grid-template-columns: 1fr; }
+  button.rival { grid-template-columns: auto 1fr; grid-template-areas: "pic name" "pic level" "pic blurb"; justify-items: start; text-align: left; column-gap: .8rem; align-items: center; padding: .5rem .7rem; }
+  button.rival .avatar { grid-area: pic; width: 3.6rem; margin: 0; }
+  .rival-name { grid-area: name; }
+  .rival-level { grid-area: level; }
+  .rival-blurb { grid-area: blurb; }
+}
 .room-chip { padding: .15rem .7rem; background: var(--ink); border: 2px solid var(--amber); border-radius: 6px; color: var(--amber); font: 400 1.15rem var(--pixel); letter-spacing: .08em; }
 .lobby { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; display: grid; gap: 1.2rem; }
 .lobby h1 { display: flex; align-items: center; gap: .8rem; font-size: 3rem; color: var(--amber); text-shadow: 4px 4px 0 var(--ink); }

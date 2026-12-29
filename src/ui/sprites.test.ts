@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { AVATAR_COUNT } from '../net/protocol';
+import { AVATAR_COUNT, PATRON_COUNT } from '../net/protocol';
+import { BOT_CHARACTERS, BOT_LEVELS } from '../bot/levels';
 import { CATEGORIES } from '../engine/cards';
-import { SPRITES, SPRITE_SIZE, avatarColors, avatarGrid, categoryPixels } from './sprites';
+import { SPRITES, SPRITE_SIZE, avatarColors, avatarGrid, avatarPalette, avatarPixels, categoryPixels } from './sprites';
 
 describe('pixel sprites', () => {
   it('every row of every sprite is exactly the same width', () => {
@@ -17,12 +18,24 @@ describe('pixel sprites', () => {
     }
   });
 
-  it('every avatar is a full picture of the same size', () => {
+  it('every avatar is a full, square picture, and every square in it has a colour', () => {
     for (let id = 0; id < AVATAR_COUNT; id++) {
       const grid = avatarGrid(id);
-      expect(grid.length).toBe(10);
-      for (const row of grid) expect(row.length, `avatar ${id}: "${row}"`).toBe(SPRITE_SIZE);
+      // The standee on the 3D table is a square, so a picture that is not square would be stretched.
+      const size = id < PATRON_COUNT ? SPRITE_SIZE : 12;
+      expect(grid.length, `avatar ${id}`).toBe(size);
+      for (const row of grid) expect(row.length, `avatar ${id}: "${row}"`).toBe(size);
+      const filled = grid.join('').replace(/\./g, '').length;
+      expect(avatarPixels(id).pixels.length, `avatar ${id} has a letter with no colour`).toBe(filled);
+      expect(Object.values(avatarPalette(id)).every((c) => /^#[0-9a-f]{6}$/i.test(c))).toBe(true);
     }
+  });
+
+  it('the three bot characters each have their own picture, after the eight patrons', () => {
+    expect(BOT_LEVELS.map((l) => BOT_CHARACTERS[l].avatar)).toEqual([PATRON_COUNT, PATRON_COUNT + 1, PATRON_COUNT + 2]);
+    const seen = new Set<string>();
+    for (let id = 0; id < AVATAR_COUNT; id++) seen.add(avatarGrid(id).join('/') + JSON.stringify(avatarPalette(id)));
+    expect(seen.size).toBe(AVATAR_COUNT);
   });
 });
 

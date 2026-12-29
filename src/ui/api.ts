@@ -1,3 +1,4 @@
+import { DEFAULT_LEVEL, isBotLevel, type BotLevel } from '../bot/levels';
 import { cleanRoomCode, type Profile } from '../net/protocol';
 
 /** The little web API the server offers. Every call goes to the page's own origin and nowhere else. */
@@ -64,6 +65,7 @@ export async function joinRoom(code: string, profile: Profile): Promise<{ sessio
 const SESSION_KEY = 'dal-session';
 const LAST_KEY = 'dal-last';
 const PROFILE_KEY = 'dal-profile';
+const LEVEL_KEY = 'dal-bot-level';
 /** A room is closed by the server after three hours, so a remembered one is not worth offering for longer. */
 const LAST_GAME_MS = 3 * 60 * 60_000;
 
@@ -175,4 +177,23 @@ export function loadProfile(): Profile | null {
     // Fall through to the default.
   }
   return null;
+}
+
+/** The bot you last chose to play, so the lobby opens with the same one picked. */
+export function loadLevel(): BotLevel {
+  try {
+    const raw = localStorage.getItem(LEVEL_KEY);
+    if (isBotLevel(raw)) return raw;
+  } catch {
+    // Fall through to the default.
+  }
+  return DEFAULT_LEVEL;
+}
+
+export function saveLevel(level: BotLevel): void {
+  try {
+    localStorage.setItem(LEVEL_KEY, level);
+  } catch {
+    // Not saved.
+  }
 }

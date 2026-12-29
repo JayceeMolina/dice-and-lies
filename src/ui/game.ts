@@ -1,4 +1,5 @@
 import { Bot } from '../bot/bot';
+import { DEFAULT_LEVEL, botCharacter, type BotLevel } from '../bot/levels';
 import { BOT_EMOTE_GAP_MS, answerCheer, answerEmote, holdFor, offerCheer, reactToRound, type BotEmote } from '../bot/emote';
 import { TURN_TIME_MS } from '../engine/config';
 import { Match } from '../engine/match';
@@ -49,6 +50,8 @@ export interface GameApi {
   /** Length of the turn clock in ms (for the timer bar). */
   readonly span: number;
   readonly online: OnlineInfo | null;
+  /** Who you are playing when it is the bot: its name and picture. Absent in a game against a person, where `online` says. */
+  readonly rival?: { name: string; avatar: number };
   /** Milliseconds left on the turn clock, or null when no clock runs. */
   msLeft(): number | null;
   /** Send one of your actions. The caller redraws afterwards. */
@@ -98,8 +101,17 @@ export class Game implements GameApi {
   private cheerCount = 0;
   private cheerTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly onChange: () => void) {
+  constructor(
+    private readonly onChange: () => void,
+    /** How hard the bot plays. It keeps this level through rematches. */
+    readonly level: BotLevel = DEFAULT_LEVEL,
+  ) {
     this.newMatch();
+  }
+
+  get rival(): { name: string; avatar: number } {
+    const who = botCharacter(this.level);
+    return { name: who.name, avatar: who.avatar };
   }
 
   get view(): MatchView {
@@ -164,7 +176,7 @@ export class Game implements GameApi {
     if (move === 'offer') {
       if (c || phase === 'roulette' || phase === 'matchOver') return;
       this.setCheer({ from: YOU, n: ++this.cheerCount, phase: 'offer' }, CHEER_OFFER_MS);
-      const { accept, afterMs } = answerCheer(this.botNiceties);
+      const { accept, afterMs } = answerCheer(this.botNiceties, botCharacter(this.level).cheerYes);
       const n = this.cheerCount;
       const timer = setTimeout(() => {
         this.emoteTimers.delete(timer);
@@ -235,7 +247,7 @@ export class Game implements GameApi {
     this.stop();
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     this.match = new Match({ seed });
-    this.bot = new Bot(BOT, new Rng(seed ^ 0x9e3779b9));
+    this.bot = new Bot(BOT, new Rng(seed ^ 0x9e3779b9), botCharacter(this.level).options);
     this.botNiceties = new Rng(seed ^ 0x51ed270b);
     this.emotes[YOU] = null;
     this.emotes[BOT] = null;

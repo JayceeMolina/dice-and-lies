@@ -13,6 +13,7 @@ import { reducedMotion, screenIn } from './motion';
 import { releaseStage, whenTable3dChanges } from '../table3d/stage';
 import { installSound, sound } from '../audio/engine';
 import { holdSoundFocus } from '../audio/panel';
+import type { BotLevel } from '../bot/levels';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing #app element.');
@@ -126,12 +127,12 @@ function toLobby(message = ''): void {
   draw();
 }
 
-function startBot(): void {
+function startBot(level: BotLevel): void {
   stopCurrent();
   ui = freshUi();
   const game = new Game(() => {
     if (mode.kind === 'bot' && mode.game === game) draw();
-  });
+  }, level);
   mode = { kind: 'bot', game };
   draw();
 }

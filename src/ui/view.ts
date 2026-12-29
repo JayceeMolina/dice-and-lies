@@ -74,7 +74,7 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
     v,
     you: game.you,
     myName: online ? online.me.name : 'You',
-    oppName: online ? (online.opponent?.name ?? 'Opponent') : 'Opponent',
+    oppName: online ? (online.opponent?.name ?? 'Opponent') : (game.rival?.name ?? 'Opponent'),
     myTurn: v.phase === 'playing' && v.active === game.you,
     three: false,
     refresh,
@@ -101,7 +101,7 @@ export function render(root: HTMLElement, game: GameApi, ui: UiState, refresh: (
   const stage = stageFor({
     view: v,
     you: game.you,
-    labels: { myName: ctx.myName, oppName: ctx.oppName, myAvatar: online?.me.avatar, oppAvatar: online?.opponent?.avatar },
+    labels: { myName: ctx.myName, oppName: ctx.oppName, myAvatar: online?.me.avatar, oppAvatar: online ? online.opponent?.avatar : game.rival?.avatar },
     feed: game.feed,
     shot,
     shotElapsed: shot ? shotElapsed(ui, shot, online?.room) : null,
@@ -357,7 +357,7 @@ function opponent(ctx: Ctx): HTMLElement {
   return h(
     'section',
     { class: ctx.three ? 'seat theirs three' : 'seat theirs' },
-    seatHead(ctx.oppName, o.losses, o.jammed, 'opp', ctx.game.online?.opponent?.avatar),
+    seatHead(ctx.oppName, o.losses, o.jammed, 'opp', ctx.game.online ? ctx.game.online.opponent?.avatar : ctx.game.rival?.avatar),
     ctx.three
       ? h(
           'p',

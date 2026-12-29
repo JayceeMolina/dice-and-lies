@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Match } from '../engine/match';
-import { cleanAction, cleanName, cleanProfile, cleanRoomCode } from './protocol';
+import { AVATAR_COUNT, cleanAction, cleanName, cleanProfile, cleanRoomCode } from './protocol';
 import { CHEER_BURST, CHEER_CLINK_MS, CHEER_DECLINED_MS, CHEER_GAP_MS, CHEER_OFFER_MS } from './cheer';
 import { RateLimiter } from './limits';
 import { EMPTY_ROOM_MS, GRACE_MS, MAX_TICKETS, NEXT_ROUND_STALL_MS, ROULETTE_STALL_MS, Rooms, TICKET_MS, WAITING_ROOM_MS, type Sink } from './rooms';
@@ -60,6 +60,8 @@ describe('cleaning what clients send', () => {
 
   it('accepts only real avatars', () => {
     expect(cleanProfile({ name: 'Ana', avatar: 3 })).toEqual({ name: 'Ana', avatar: 3 });
+    expect(cleanProfile({ name: 'Ana', avatar: AVATAR_COUNT - 1 })).toEqual({ name: 'Ana', avatar: AVATAR_COUNT - 1 });
+    expect(cleanProfile({ name: 'Ana', avatar: AVATAR_COUNT })).toBeNull();
     expect(cleanProfile({ name: 'Ana', avatar: 99 })).toBeNull();
     expect(cleanProfile({ name: 'Ana', avatar: '1' })).toBeNull();
     expect(cleanProfile(null)).toBeNull();

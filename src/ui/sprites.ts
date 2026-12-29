@@ -1,5 +1,5 @@
 import type { CardCategory } from '../engine/types';
-import { AVATAR_COUNT } from '../net/protocol';
+import { AVATAR_COUNT, PATRON_COUNT } from '../net/protocol';
 
 /**
  * Tiny pixel sprites, drawn here from letter grids. Every picture is original to this project.
@@ -207,6 +207,7 @@ export function categoryPixels(category: CardCategory): { width: number; height:
 /**
  * Player pictures: a bar patron, eight ways. A face and shoulders drawn once, with eight colour
  * schemes and four kinds of headwear. They stand in for accounts: nobody signs up, they just pick one.
+ * After the eight patrons come the three bot characters, drawn one by one (see CHARACTER_GRIDS).
  */
 const AVATAR_BASE = [
   '..oooooo..',
@@ -240,15 +241,79 @@ const AVATAR_PALETTES: Palette[] = [
   { o: INK, s: '#d9a273', h: '#5a2a1a', c: '#8ee36b', t: '#3a5fa8', e: INK, m: '#7a2a3c' },
 ];
 
+/**
+ * The three bot characters, in the order Regular, Drunkard, Bartender. They have more detail than the patrons (12
+ * squares across instead of 10), and each has a prop. All three are original drawings.
+ */
+const CHARACTER_GRIDS: string[][] = [
+  // Regular: a flat cap, a calm face with some stubble, a worn jacket, and his usual pint.
+  [
+    '...oooooo...',
+    '..ottvttto..',
+    '.otttvtttto.',
+    'ouuuuuuuuuuo',
+    'ohsbbssbbsho',
+    'ohsessssesho',
+    'ossssnnsssso',
+    '.osdsmmsdso.',
+    '..owdddddo..',
+    '.occwsssoffo',
+    'occkwwwwoaao',
+    'occkkwwkoaao',
+  ],
+  // Drunkard: a hat on crooked, swirly eyes, a red nose, flushed cheeks, a gap in his grin, and a bottle.
+  [
+    '.....oooo...',
+    '....ottvto..',
+    '..ottttttto.',
+    '.ouuuuuuuuuo',
+    'uussssssssso',
+    'osswesseesoh',
+    'osrewsswersh',
+    'osrssnnssrso',
+    '.osmmxmmmsoj',
+    '..osssssso.b',
+    '.oyyccccypbb',
+    'occckkkccblb',
+  ],
+  // Bartender: slicked hair, a raised eyebrow, a handlebar moustache, a bow tie, a vest, and a towel on the shoulder.
+  [
+    '...oooooo...',
+    '..ohhhhllo..',
+    '.ohhlllhhho.',
+    'ohsbbsssssho',
+    'ossssssbbsso',
+    'osswesswesso',
+    'ossssnnsssso',
+    'oskkksskkkso',
+    '.ossmmmssso.',
+    '.occrzzrcco.',
+    'oqwvccccvvvo',
+    'oqwvgccgvvvo',
+  ],
+];
+
+const CHARACTER_PALETTES: Palette[] = [
+  { o: INK, t: '#5f7aa0', u: '#46607f', v: '#86a0c4', h: '#5a3f2b', s: '#e2b48a', n: '#c78f66', d: '#b08462', b: '#4a3322', e: INK, m: '#b4605a', c: '#8b6b43', k: '#6a4f2f', w: '#ece4d2', f: '#fff6dc', a: '#e9a93a' },
+  { o: INK, t: '#8a9a3c', u: '#5d6a26', v: '#b0c25a', h: '#b0642a', s: '#f0b090', r: '#e8606a', n: '#e0504a', e: INK, w: '#ffffff', m: '#7a1f2f', x: '#fff3c4', c: '#b04a6a', k: '#8a3350', y: '#ece4d2', b: '#3f7a46', p: '#6fb878', l: '#f2e2a0', j: '#e8b84a' },
+  { o: INK, t: '#2b2838', h: '#1d1722', l: '#3d3456', s: '#e6b890', n: '#c99468', b: '#2a1f26', e: INK, w: '#ffffff', k: '#2a1f26', m: '#8a3040', c: '#efe9dc', v: '#2b2838', r: '#c2304f', z: '#8a1f38', q: '#8fc7e8', g: '#e8b84a' },
+];
+
 /** The picture grid for one avatar number. Exposed so a test can check every one. */
 export function avatarGrid(id: number): string[] {
+  if (id >= PATRON_COUNT) return CHARACTER_GRIDS[id - PATRON_COUNT] ?? AVATAR_BASE;
   const hat = AVATAR_HATS[id % AVATAR_HATS.length];
   return hat ? [...hat, ...AVATAR_BASE.slice(3)] : AVATAR_BASE;
 }
 
+/** The colours of one avatar number. */
+export function avatarPalette(id: number): Palette {
+  return id >= PATRON_COUNT ? CHARACTER_PALETTES[id - PATRON_COUNT] ?? AVATAR_PALETTES[0] : AVATAR_PALETTES[id];
+}
+
 export function avatarSprite(id: number, label = ''): SVGSVGElement {
   const safe = Number.isInteger(id) && id >= 0 && id < AVATAR_COUNT ? id : 0;
-  const svg = draw(avatarGrid(safe), AVATAR_PALETTES[safe], label);
+  const svg = draw(avatarGrid(safe), avatarPalette(safe), label);
   svg.classList.add('avatar-sprite');
   return svg;
 }
@@ -263,7 +328,7 @@ export interface Pixel {
 /** The colours of one avatar that matter outside its picture: skin for hands, shirt for sleeves, hair. */
 export function avatarColors(id: number): { skin: string; shirt: string; hair: string; hat: string } {
   const safe = Number.isInteger(id) && id >= 0 && id < AVATAR_COUNT ? id : 0;
-  const p = AVATAR_PALETTES[safe];
+  const p = avatarPalette(safe);
   return { skin: p.s, shirt: p.c, hair: p.h, hat: p.t };
 }
 
@@ -274,7 +339,7 @@ export function avatarColors(id: number): { skin: string; shirt: string; hair: s
 export function avatarPixels(id: number): { width: number; height: number; pixels: Pixel[] } {
   const safe = Number.isInteger(id) && id >= 0 && id < AVATAR_COUNT ? id : 0;
   const grid = avatarGrid(safe);
-  const palette = AVATAR_PALETTES[safe];
+  const palette = avatarPalette(safe);
   const pixels: Pixel[] = [];
   grid.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) {

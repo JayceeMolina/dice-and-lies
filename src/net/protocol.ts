@@ -10,7 +10,10 @@ import type { EmoteSlot } from './emotes';
  * Everything a client sends is checked again on the server, because a client can say anything.
  */
 
-export const AVATAR_COUNT = 8;
+/** The eight bar patrons anyone can pick. */
+export const PATRON_COUNT = 8;
+/** The patrons, then the three bot characters (Regular, Drunkard, Bartender), which anyone may pick too. */
+export const AVATAR_COUNT = PATRON_COUNT + 3;
 export const NAME_MAX = 16;
 export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const ROOM_CODE_LENGTH = 4;

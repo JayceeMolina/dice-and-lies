@@ -1,11 +1,12 @@
-import { AVATAR_COUNT, NAME_MAX, ROOM_ALPHABET, ROOM_CODE_LENGTH, cleanName, type Profile } from '../net/protocol';
-import { loadProfile, saveProfile, type ServerInfo, type Session } from './api';
+import { BOT_CHARACTERS, BOT_LEVELS, type BotLevel } from '../bot/levels';
+import { AVATAR_COUNT, NAME_MAX, PATRON_COUNT, ROOM_ALPHABET, ROOM_CODE_LENGTH, cleanName, type Profile } from '../net/protocol';
+import { loadLevel, loadProfile, saveLevel, saveProfile, type ServerInfo, type Session } from './api';
 import { h } from './dom';
 import { avatarSprite, glassSprite } from './sprites';
 import { soundPanel } from '../audio/panel';
 
 export interface LobbyActions {
-  playBot(): void;
+  playBot(level: BotLevel): void;
   host(profile: Profile): void;
   join(code: string, profile: Profile): void;
   /** Go back into the game this browser was in before the page was closed. */
@@ -36,8 +37,9 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
   const saved = loadProfile();
   const profile: Profile = {
     name: saved ? saved.name : NAMES[Math.floor(Math.random() * NAMES.length)],
-    avatar: saved && saved.avatar >= 0 && saved.avatar < AVATAR_COUNT ? saved.avatar : Math.floor(Math.random() * AVATAR_COUNT),
+    avatar: saved && saved.avatar >= 0 && saved.avatar < AVATAR_COUNT ? saved.avatar : Math.floor(Math.random() * PATRON_COUNT),
   };
+  let level = loadLevel();
 
   const nameInput = document.createElement('input');
   nameInput.type = 'text';
@@ -88,6 +90,42 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
     }),
   );
 
+  // Who to play offline: three bots, each with a face and a way of playing.
+  const playButton = h('button', { class: 'primary' }, '');
+  const rivalButtons: HTMLButtonElement[] = [];
+  const showLevel = (): void => {
+    rivalButtons.forEach((b, i) => {
+      const on = BOT_LEVELS[i] === level;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    playButton.textContent = `Play ${BOT_CHARACTERS[level].name}`;
+  };
+  const rivals = h(
+    'div',
+    { class: 'rivals', label: 'Choose who to play' },
+    ...BOT_LEVELS.map((id) => {
+      const who = BOT_CHARACTERS[id];
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'rival';
+      button.dataset.level = id;
+      button.append(
+        h('span', { class: 'avatar' }, avatarSprite(who.avatar)),
+        h('span', { class: 'rival-name' }, who.name),
+        h('span', { class: `rival-level ${id}` }, who.difficulty),
+        h('span', { class: 'rival-blurb' }, who.blurb),
+      );
+      button.addEventListener('click', () => {
+        level = id;
+        saveLevel(level);
+        showLevel();
+      });
+      rivalButtons.push(button);
+      return button;
+    }),
+  );
+
   const error = h('p', { class: 'error', live: true }, state.message);
   const current = (): Profile | null => {
     const name = cleanName(nameInput.value);
@@ -107,6 +145,9 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
     const p = current();
     if (p) fn(p);
   };
+
+  playButton.addEventListener('click', withProfile(() => actions.playBot(level)));
+  showLevel();
 
   root.replaceChildren(
     h(
@@ -143,7 +184,9 @@ export function renderLobby(root: HTMLElement, state: LobbyState, actions: Lobby
         'section',
         { class: 'status' },
         h('h2', {}, 'Play'),
-        h('div', { class: 'btns left' }, h('button', { class: 'primary', onclick: withProfile(() => actions.playBot()) }, 'Play the bot')),
+        h('h3', {}, 'Play the bot'),
+        rivals,
+        h('div', { class: 'btns left' }, playButton),
         h('h3', {}, 'Play a friend'),
         online
           ? h(

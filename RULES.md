@@ -132,7 +132,7 @@ Emotes are a way to talk at the table without words. They are **cosmetic only**:
 - **Smoke.** Your hands light a cigarette (a flick of a lighter, a flame at the tip, the end glowing), take a long drag and breathe the smoke out in a slow cloud, then a second, shorter drag. It plays by itself for about six seconds. The cigarette is held between the curled index and middle fingers and the lighter is gripped in the other fist, thumb on top, the way people really hold them, and the two hands never pass through each other (a test builds the real hands and checks every frame). The cigarette is a plain, unbranded pixel prop and the smoke is a few soft sprites; it is all drawn in code. It needs your hands, so it waits like the other hand emotes while the game has them.
 - **Cheers.** Pick **Cheers** and your hand raises your next glass of Drink Roulette over the table. Your opponent sees "raises a glass" with **Cheers** and **Not now** (or **Y** and **N**). If they accept, both of you lift your next glass, the glasses touch with a clink and each of you sets yours back down in its place. Nobody drinks: it is only the clink. If they decline, or do not answer within 15 seconds, your glass goes back and nothing else happens. You can put it down yourself at any time. One toast at a time, never during Drink Roulette or after the match, and no more than one every two seconds. **A toast is cosmetic only:** it does not use up a glass, change anyone's tolerance, or touch the match in any way. (Against the bot it says yes most of the time, and now and then raises a glass of its own after a friendly emote.)
 - **Hide their emotes.** A switch in the wheel stops you seeing your opponent's emotes. It is kept in your browser only.
-- **The bot** answers some taunts and friendly emotes, and sometimes reacts when a round ends. Its replies are cosmetic too.
+- **The bot** answers some taunts and friendly emotes, and sometimes reacts when a round ends. Its replies are cosmetic too. The Drunkard almost always says yes to a toast, and the Bartender only about half the time.
 - **Screen readers** are told what the other player did ("Lucky shows you the finger.") and how a toast went ("Lucky raises a glass.", "Lucky says not now."). With "reduce motion" set, a hand emote is a still pose and a body emote is only its bubble.
 
 ## Scoring and Drink Roulette
@@ -142,6 +142,20 @@ Emotes are a way to talk at the table without words. They are **cosmetic only**:
 - The loser's count of losses goes up by 1 (2 with All In) and they take a shot. This is a check of their **tolerance**: one glass on the tray is the one too many, and every loss lowers tolerance by one glass, so the chance of passing out is **1/6, 1/5, 1/4, 1/3, 1/2, then certain**. Nobody tampers with a drink. It is only how much you can take.
 - The loser is then dealt 1 extra card next round.
 - **The result is a surprise.** Whoever passes out loses the match, so while the glass is being drunk nothing on the screen says how it went: not the "wins the match" line, not the verdict, and not the size of the panel. It all arrives together once the drink is down (about 3 seconds in), with the confetti or the red flash.
+
+## Playing the bot
+
+Pick who to play on the first screen. All three follow the same rules, only ever see what a human player sees (their own dice and cards, your visible die), and never have a move refused.
+
+| Bot | Level | How it plays |
+|---|---|---|
+| **Regular** | Easy | Only works on its dice about half the time, waits until it is well off the target, takes any card that helps, and often forgets to use its other cards or defend. Now and then it passes or rerolls a die for no reason. |
+| **Drunkard** | Medium | Fixes its dice and uses most of its cards, but misjudges a total by a pip now and then and sometimes wastes a turn. |
+| **Bartender** | Hard | Always works its dice toward the target with the card that helps most, uses every kind of card, saves its defenses when its own total is far off, and answers nearly every attack when it is close. |
+
+A card the bot sets face down never says whether it is a defense, at any level. Over many bot-against-bot matches (seats swapped) the Drunkard wins about 61% of the rounds against the Regular, the Bartender about 57% against the Drunkard and about 70% against the Regular. Dice are luck, so a stronger bot is a better bet and never a sure one.
+
+Each bot has its own picture, and the same three pictures are also in the picture picker, so you can use one as yours when you play a friend.
 
 ## Playing online (two people)
 
