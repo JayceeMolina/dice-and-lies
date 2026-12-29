@@ -10,6 +10,7 @@
 //                                              name is added by itself on Render)
 //                          CLIENT_IP_HEADER    a header the host's front door sets, such as cf-connecting-ip
 //                          TRUST_PROXY_HOPS    how many proxies are in front of us (default 1)
+//                          MAX_ROOMS           how many games may run at once (10 to 1000, default 100)
 //
 // The rules live in the engine and the server is the only place a match runs. Browsers send their moves,
 // the server checks them, and each player only ever gets their own view of the match.
@@ -51,19 +52,23 @@ const ipConfig = {
   hops: isPublic && Number.isInteger(hopsWanted) && hopsWanted >= 0 && hopsWanted <= 5 ? hopsWanted : 0,
 };
 
-const rooms = new Rooms();
+// How many games can run at once. 100 (200 players) suits the free host; MAX_ROOMS raises or lowers it, and the
+// server-wide limits below follow it, so a bigger host only needs this one number changed.
+const maxRooms = Math.min(1000, Math.max(10, Math.floor(Number(process.env.MAX_ROOMS)) || 100));
+const rooms = new Rooms({ maxRooms });
 // Limits per person (the address a request came from) ...
 const apiLimit = new RateLimiter(240, 60_000);
 const joinLimit = new RateLimiter(12, 60_000);
 const createLimit = new RateLimiter(6, 10 * 60_000);
 const missLimit = new RateLimiter(6, 60_000); // wrong room codes
-// ... and for the whole server, so one person using many addresses still cannot flood it.
-const everyone = new RateLimiter(3000, 60_000);
+// ... and for the whole server, so one person using many addresses still cannot flood it. A game in progress needs
+// well under one request a second, so this leaves every game room to spare and still stops a flood.
+const everyone = new RateLimiter(maxRooms * 90, 60_000);
 const missAll = new RateLimiter(60, 60_000);
 const streams = new Map(); // address -> open event streams
 let streamsOpen = 0;
 const MAX_STREAMS_PER_ADDRESS = 8;
-const MAX_STREAMS = 300;
+const MAX_STREAMS = maxRooms * 3; // two players a room, and room for the moment a reconnect overlaps
 const MAX_BODY = 4096;
 
 const TYPES = {
@@ -376,6 +381,7 @@ server.listen(port, host, () => {
   if (isPublic) {
     console.log(`Dice & Lies is running for the internet on port ${port}.`);
     console.log(allowedHosts.length > 0 ? `Reachable by these names only: ${allowedHosts.join(', ')}` : 'No ALLOWED_HOSTS set, so any well-formed host name is accepted.');
+    console.log(`Up to ${maxRooms} games (${maxRooms * 2} players) at once.`);
     console.log(`Client address: ${ipConfig.header ? `${ipConfig.header} header, then ` : ''}${ipConfig.hops > 0 ? `x-forwarded-for with ${ipConfig.hops} trusted proxies, then ` : ''}the connection.`);
     return;
   }

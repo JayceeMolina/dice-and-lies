@@ -3,7 +3,7 @@ import { Match } from '../engine/match';
 import { cleanAction, cleanName, cleanProfile, cleanRoomCode } from './protocol';
 import { CHEER_BURST, CHEER_CLINK_MS, CHEER_DECLINED_MS, CHEER_GAP_MS, CHEER_OFFER_MS } from './cheer';
 import { RateLimiter } from './limits';
-import { EMPTY_ROOM_MS, GRACE_MS, MAX_TICKETS, NEXT_ROUND_STALL_MS, ROULETTE_STALL_MS, Rooms, TICKET_MS, type Sink } from './rooms';
+import { EMPTY_ROOM_MS, GRACE_MS, MAX_TICKETS, NEXT_ROUND_STALL_MS, ROULETTE_STALL_MS, Rooms, TICKET_MS, WAITING_ROOM_MS, type Sink } from './rooms';
 import type { ServerMessage, ServerState } from './protocol';
 
 const alice = { name: 'Alice', avatar: 1 };
@@ -181,6 +181,47 @@ describe('rooms', () => {
     expect(rooms.create(alice).ok).toBe(true);
     expect(rooms.create(alice).ok).toBe(true);
     expect(rooms.create(alice)).toMatchObject({ ok: false });
+  });
+
+  it('closes an invitation nobody accepted, even while its host is still connected', () => {
+    let now = 0;
+    const rooms = new Rooms({ now: () => now });
+    const a = rooms.create(alice);
+    if (!a.ok) throw new Error(a.error);
+    const host = sink();
+    rooms.attach(a.code, a.token, host);
+    now = WAITING_ROOM_MS - 1;
+    rooms.sweep();
+    expect(rooms.count).toBe(1);
+    now = WAITING_ROOM_MS + 1;
+    rooms.sweep();
+    expect(rooms.count).toBe(0);
+    expect(host.last()).toMatchObject({ type: 'closed' });
+  });
+
+  it('keeps a room that has two players, however long the match runs', () => {
+    let now = 0;
+    const rooms = new Rooms({ now: () => now, newMatch: () => new Match({ seed: 7 }) });
+    const a = rooms.create(alice);
+    if (!a.ok) throw new Error(a.error);
+    const b = rooms.join(a.code, bob);
+    if (!b.ok) throw new Error(b.error);
+    rooms.attach(a.code, a.token, sink());
+    rooms.attach(b.code, b.token, sink());
+    now = WAITING_ROOM_MS * 3;
+    rooms.sweep();
+    expect(rooms.count).toBe(1);
+  });
+
+  it('clears out rooms nobody uses before it turns a new game away', () => {
+    let now = 0;
+    const rooms = new Rooms({ maxRooms: 2, now: () => now });
+    expect(rooms.create(alice).ok).toBe(true);
+    expect(rooms.create(alice).ok).toBe(true);
+    now = EMPTY_ROOM_MS + 1;
+    // Both rooms are stale, so the next game is let in without waiting for the minute sweep.
+    expect(rooms.create(alice).ok).toBe(true);
+    expect(rooms.count).toBe(1);
   });
 });
 

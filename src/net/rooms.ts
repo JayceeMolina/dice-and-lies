@@ -49,6 +49,8 @@ export const NEXT_ROUND_STALL_MS = 45_000;
 /** A room nobody is connected to goes away after this long. */
 export const EMPTY_ROOM_MS = 10 * 60_000;
 export const MAX_ROOM_AGE_MS = 3 * 60 * 60_000;
+/** A room still waiting for its second player is closed after this long, so abandoned invitations cannot fill the server. */
+export const WAITING_ROOM_MS = 20 * 60_000;
 export const DEFAULT_MAX_ROOMS = 100;
 export { GRACE_MS };
 /**
@@ -145,6 +147,8 @@ export class Rooms {
   // ----------------------------------------------------------- lobby
 
   create(profile: Profile): Outcome<{ code: string; token: string; seat: PlayerId }> {
+    // Rooms nobody is using are cleared out before anyone is turned away.
+    if (this.rooms.size >= this.maxRooms) this.sweep();
     if (this.rooms.size >= this.maxRooms) return { ok: false, error: 'The server is full. Try again in a few minutes.' };
     let code = '';
     do code = randomChars(ROOM_CODE_LENGTH, ROOM_ALPHABET);
@@ -400,6 +404,8 @@ export class Rooms {
       const connected = room.seats.some((s) => s && s.sinks.size > 0);
       if (now - room.createdAt > MAX_ROOM_AGE_MS || (!connected && now - room.lastActive > EMPTY_ROOM_MS)) {
         this.close(room, 'This game has expired.');
+      } else if (!room.seats[1] && now - room.createdAt > WAITING_ROOM_MS) {
+        this.close(room, 'Nobody joined this game in time. Start a new one and share the code again.');
       }
     }
   }

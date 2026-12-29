@@ -30,6 +30,7 @@ This gets you a link such as `https://dice-and-lies-xxxx.onrender.com`. Anyone c
 - **Games live in the server's memory.** If Render restarts the service (a new version going live, or its own maintenance), games in progress end and players see "This game is no longer available". Start a new one. Nothing is lost that matters: there are no accounts and no saved scores.
 - **Updates go live by themselves.** Each push to `main` rebuilds and replaces the running game, about three minutes later. If you would rather decide when, set **Auto-Deploy** to **Off** under the service's **Settings**, and press **Manual Deploy** when you want a new version.
 - **Free limits.** 750 free hours a month (one service running all month fits), plus an allowance of builds and bandwidth. The game is small: with compression a first visit is about half a megabyte, and the browser reuses it afterwards.
+- **How many can play.** Up to 100 games at once (200 players) on the free plan. A new game past that is told the server is full and can try again in a few minutes. On a bigger host, set `MAX_ROOMS` (10 to 1000) and the connection and request limits follow it. A game nobody joins closes after 20 minutes.
 - **Taking it offline.** Open the service, then **Settings**, then **Suspend Service** (it can be resumed) or **Delete Service**.
 
 ## What it keeps, and who can see what
