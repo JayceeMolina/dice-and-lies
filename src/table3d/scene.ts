@@ -103,6 +103,7 @@ import {
   woodTile,
   zonesCanvas,
 } from './textures';
+import { bufferSize, easeShare, framesOf } from './pixels';
 
 export interface TableLabels {
   myName: string;
@@ -164,8 +165,6 @@ export interface TableOptions {
   onEmoteEnd: (side: 'me' | 'opp', n: number) => void;
 }
 
-/** Roughly how many page pixels one pixel of the 3D picture covers, so it matches the pixel art. */
-const CSS_PER_PIXEL = 2;
 const FRAME_MS = 1000 / 30;
 /** How long a face-down card takes to turn over when the round is scored. */
 const CARD_FLIP_MS = 640;
@@ -669,6 +668,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   const tweens: Tween[] = [];
   let raf = 0;
   let lastFrame = 0;
+  let lastTime = 0;
   let disposed = false;
   let onScreen = true;
   const now = () => performance.now();
@@ -842,6 +842,11 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       return;
     }
     lastFrame = stamp;
+    // How long since the last picture, so easing that steps once per frame takes the same time on a 144 Hz screen as on a
+    // 60 Hz one (it is exactly what it was at 60 Hz).
+    const dtMs = lastTime === 0 ? 1000 / 60 : t - lastTime;
+    lastTime = t;
+    const frames = framesOf(dtMs);
 
     for (let i = tweens.length - 1; i >= 0; i--) {
       const tw = tweens[i];
@@ -859,7 +864,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
         // A die that is picked or hovered over rises and settles, rather than jumping.
         if (rig.lift !== rig.liftGoal) {
           const d = rig.liftGoal - rig.lift;
-          rig.lift = Math.abs(d) < 0.004 ? rig.liftGoal : rig.lift + d * 0.3;
+          rig.lift = Math.abs(d) < 0.004 ? rig.liftGoal : rig.lift + d * easeShare(0.3, dtMs);
           busy = true;
           if (!rig.anim && !rig.react) placeDie(rig, [rig.spot.x, DIE_REST_Y, rig.spot.z], rig.rest);
         }
@@ -979,8 +984,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     for (let i = leaving.length - 1; i >= 0; i--) {
       const l = leaving[i];
       const u = Math.min(1, (t - l.start) / 420);
-      l.mesh.position.x += l.dir * 0.12 * (0.4 + u);
-      l.mesh.position.y += 0.02;
+      l.mesh.position.x += l.dir * 0.12 * (0.4 + u) * frames;
+      l.mesh.position.y += 0.02 * frames;
       l.mesh.scale.setScalar(Math.max(0.05, 1 - u * u));
       busy = true;
       if (u >= 1) {
@@ -1192,8 +1197,9 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     const dx = aimX - camX;
     const dy = aimY - camY;
     if (Math.abs(dx) > 0.002 || Math.abs(dy) > 0.002) {
-      camX += dx * 0.12;
-      camY += dy * 0.12;
+      const follow = easeShare(0.12, dtMs);
+      camX += dx * follow;
+      camY += dy * follow;
       busy = true;
     }
 
@@ -1203,6 +1209,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     if (live) busy = true;
     placeCamera(faint, live ? impactOffset(shakeAmp, since) : 0);
     renderer.render(scene, camera);
+    painted = true;
     if (busy || ambient || pointerIn) schedule();
   }
 
@@ -1893,18 +1900,42 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     clearPile();
   }
 
+  let bufferKey = '';
+  let painted = false;
   function resize() {
     const w = Math.max(1, host.clientWidth);
     const h = Math.max(1, host.clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    // A coarse picture on purpose: one pixel of it is about as big as one pixel of the page's pixel art.
-    const k = Math.max(1, CSS_PER_PIXEL / Math.max(1, dpr * 0.6));
-    renderer.setPixelRatio(1);
-    renderer.setSize(Math.max(80, Math.round(w / k)), Math.max(60, Math.round(h / k)), false);
+    // A coarse picture on purpose, and a whole number of screen pixels to each of its pixels, so none comes out wider
+    // than its neighbours (see pixels.ts).
+    const size = bufferSize(w, h, window.devicePixelRatio || 1);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    const key = `${size.w}x${size.h}`;
+    if (key !== bufferKey) {
+      bufferKey = key;
+      renderer.setPixelRatio(1);
+      // Changing the size empties the picture, so it is drawn again at once: waiting for the next frame would show a
+      // blank table for a moment each time the window, or the guide beside it, changes size.
+      renderer.setSize(size.w, size.h, false);
+    }
+    // The camera's shape changed even when the picture's size did not, so draw it again either way. Until the first
+    // frame has run the scene is not placed yet, so that one is left to the frame.
+    if (painted) renderer.render(scene, camera);
     draw();
   }
+
+  // Moving the window to a screen with another display scale, or zooming, changes how big a screen pixel is.
+  let scaleQuery: MediaQueryList | null = null;
+  const onScale = () => {
+    watchScale();
+    resize();
+  };
+  function watchScale() {
+    scaleQuery?.removeEventListener('change', onScale);
+    scaleQuery = typeof matchMedia === 'function' ? matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`) : null;
+    scaleQuery?.addEventListener('change', onScale);
+  }
+  watchScale();
 
   const lost = (e: Event) => {
     e.preventDefault();
@@ -1940,6 +1971,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
       seen?.disconnect();
+      scaleQuery?.removeEventListener('change', onScale);
       document.removeEventListener('visibilitychange', visible);
       host.removeEventListener('pointermove', move);
       host.removeEventListener('pointerleave', leave);
