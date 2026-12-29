@@ -61,6 +61,8 @@ describe('rules no card may break', () => {
     for (let seed = 1; seed <= 150; seed++) {
       const m = new Match({ seed });
       const rng = new Rng(seed * 104729);
+      // Dice a Lockdown holds this round, as "player:die". Nothing may ever change one of these, whatever is played.
+      let held = new Set<string>();
       for (let steps = 0; m.state.phase !== 'matchOver'; steps++) {
         if (steps > 20000) throw new Error(`Seed ${seed} did not finish`);
         const before = snap(m);
@@ -77,7 +79,10 @@ describe('rules no card may break', () => {
         actions++;
         const after = snap(m);
         const label = `seed ${seed}, ${JSON.stringify(action)}`;
-        if (after.round !== before.round) continue; // a new round resets the locks
+        if (after.round !== before.round) {
+          held = new Set(); // a new round resets the locks
+          continue;
+        }
 
         // A jammed player played and set down nothing from their hand.
         if ((action.type === 'play' || action.type === 'setFaceDown') && before.jammed[action.player]) {
@@ -92,12 +97,16 @@ describe('rules no card may break', () => {
             lockedChecks++;
             // The one way a lock goes: its owner plays a second Desperation, which frees the dice the first one locked,
             // rerolls them and locks them again. A die held by Lockdown is never freed.
-            const rewrittenByDesperation = playedDesperation && own === p && before.byDesperation[p][i];
+            const rewrittenByDesperation = playedDesperation && own === p && before.byDesperation[p][i] && !held.has(`${p}:${i}`);
             if (!rewrittenByDesperation) {
               expect(after.dice[p][i], `${label}: locked die ${i} of player ${p} changed`).toBe(before.dice[p][i]);
             }
             expect(after.locked[p][i], `${label}: die ${i} of player ${p} was unlocked`).toBe(true);
           }
+        }
+
+        for (const e of result.events) {
+          if (e.type === 'defenseUsed' && e.card.name === 'Lockdown' && e.linkedDie !== null) held.add(`${e.player}:${e.linkedDie}`);
         }
 
         // Read pays 0 or 2, never anything else.
