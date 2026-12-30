@@ -91,7 +91,7 @@ A defender sees only their own dice as targets of an attack, never which of the 
 | Sabotage | Jam | 3 | Your opponent cannot play or set down any cards on their next turn. Cards they already have face down still work. |
 | Tempo | Overtime | 3 | Gain 1 extra action this turn. Playing Overtime itself costs no action, so 1 action left becomes 2. |
 | Tempo | Stall | 4 | Your opponent has 1 fewer action on their next turn (minimum 1). Only playable when turns have 2+ actions. |
-| High risk | All In | 3 | This round's loser counts 2 losses instead of 1. Does not stack. |
+| High risk | All In | 3 | This round's loser counts 2 losses instead of 1, and drinks two shots, one after the other. Does not stack. |
 | High risk | Fate Swap | 1 | When the round is scored, you and your opponent trade totals: you are judged on theirs, and they on yours. Two Fate Swaps cancel out. |
 | High risk | Desperation | 3 | Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round. If you play a second Desperation, it rerolls all of your dice, including the one your opponent sees, and locks them again. |
 | High risk | Chaos | 3 | Reroll 1 random die from each player. |
@@ -139,7 +139,7 @@ Emotes are a way to talk at the table without words. They are **cosmetic only**:
 
 - Your distance is |dice total - target|, reduced by Read and Fortune rewards (never below 0).
 - Lowest distance wins the round. A **tie has no loser**: no roulette, straight to the next round.
-- The loser's count of losses goes up by 1 (2 with All In) and they take a shot. This is a check of their **tolerance**: one glass on the tray is the one too many, and every loss lowers tolerance by one glass, so the chance of passing out is **1/6, 1/5, 1/4, 1/3, 1/2, then certain**. Nobody tampers with a drink. It is only how much you can take.
+- The loser's count of losses goes up by 1 (2 with All In) and they take a shot. With All In they drink two glasses, one after the other, each with the full drinking animation, and the tolerance check is for the second one. This is a check of their **tolerance**: one glass on the tray is the one too many, and every loss lowers tolerance by one glass, so the chance of passing out is **1/6, 1/5, 1/4, 1/3, 1/2, then certain**. Nobody tampers with a drink. It is only how much you can take.
 - The loser is then dealt 1 extra card next round.
 - **The result is a surprise.** Whoever passes out loses the match, so while the glass is being drunk nothing on the screen says how it went: not the "wins the match" line, not the verdict, and not the size of the panel. It all arrives together once the drink is down (about 3 seconds in), with the confetti or the red flash.
 

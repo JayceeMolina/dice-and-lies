@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DRINK_MS } from '../table3d/layout';
+import { DRINK_MS, DRINK_GAP_MS, KO_AT_MS, shotMs } from '../table3d/layout';
 import { cuesFor, shotCues, type Heard, type SoundFrame } from './cues';
 
 const frame = (over: Partial<SoundFrame> = {}): SoundFrame => ({ round: 1, you: 0, myTurn: false, feed: [], shot: null, shotElapsed: null, maxLosses: 0, ...over });
@@ -74,7 +74,7 @@ describe('which sounds the table makes', () => {
 
   it('plays a new shot once, from the right side, and not one that has already finished', () => {
     const start: Heard = { round: 1, feedId: 0, shotId: 0, myTurn: false };
-    const shot = { id: 1, player: 1 as const, eliminated: false };
+    const shot = { id: 1, player: 1 as const, eliminated: false, drinks: 1 };
     const a = cuesFor(start, frame({ shot, shotElapsed: 0 }));
     expect(names(a.cues)).toEqual(expect.arrayContaining(['clink', 'gulp', 'tipOver', 'win']));
     for (const c of a.cues.filter((c) => c.cue === 'clink')) expect(c.side).toBe('opp');
@@ -90,6 +90,26 @@ describe('a shot', () => {
     for (let i = 1; i < c.length; i++) expect(c[i].delay).toBeGreaterThanOrEqual(c[i - 1].delay);
     expect(c[c.length - 1].delay).toBeGreaterThan(DRINK_MS / 1000 - 0.01);
     expect(c.find((x) => x.cue === 'lose')?.side).toBeUndefined();
+  });
+
+  it('after All In it is drunk twice, one after the other, and only the second can knock them out', () => {
+    const c = shotCues(0, false, 0, 0, 2);
+    expect(names(c)).toEqual(['clink', 'gulp', 'gulp', 'gulp', 'tipOver', 'clink', 'gulp', 'gulp', 'gulp', 'tipOver', 'lose']);
+    for (let i = 1; i < c.length; i++) expect(c[i].delay).toBeGreaterThanOrEqual(c[i - 1].delay);
+    // The second drink starts a whole drink and a pause after the first, and the result waits for it to finish.
+    const clinks = c.filter((x) => x.cue === 'clink');
+    expect(clinks[1].delay - clinks[0].delay).toBeCloseTo((DRINK_MS + DRINK_GAP_MS) / 1000, 5);
+    expect(c.at(-1)!.delay).toBeGreaterThan(shotMs(2) / 1000 - 0.01);
+
+    const ko = shotCues(1, true, 0, 0, 2);
+    expect(names(ko).filter((n) => n === 'knockout')).toHaveLength(1);
+    expect(ko.find((x) => x.cue === 'knockout')!.delay).toBeCloseTo((DRINK_MS + DRINK_GAP_MS + KO_AT_MS) / 1000, 5);
+    expect(names(ko).at(-1)).toBe('victory');
+  });
+
+  it('joins in half way through: the first drink is already over', () => {
+    const late = shotCues(0, false, 0, DRINK_MS + DRINK_GAP_MS + 100, 2);
+    expect(names(late)).toEqual(['clink', 'gulp', 'gulp', 'gulp', 'tipOver', 'lose']);
   });
 
   it('passes out on the knockout, and the other player wins the match', () => {

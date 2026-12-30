@@ -52,7 +52,7 @@ export const CARD_DEFS: Record<CardName, CardDef> = {
   Jam: def('Jam', 'sabotage', 'Your opponent cannot play or set down any cards on their next turn. Cards they already have face down still work.', { offensive: true, copies: 3 }),
   Overtime: def('Overtime', 'tempo', 'Gain 1 extra action this turn. Playing Overtime itself costs no action.', { copies: 3 }),
   Stall: def('Stall', 'tempo', 'Your opponent has 1 fewer action on their next turn (minimum 1). Only works when turns have 2 or more actions.', { offensive: true, copies: 4 }),
-  'All In': def('All In', 'highrisk', "This round's loser counts 2 losses instead of 1. It does not stack.", { offensive: true, copies: 3 }),
+  'All In': def('All In', 'highrisk', "This round's loser counts 2 losses instead of 1, and drinks two shots one after the other. It does not stack.", { offensive: true, copies: 3 }),
   'Fate Swap': def('Fate Swap', 'highrisk', 'When the round is scored, you and your opponent trade totals: you are judged on theirs, and they on yours. Two Fate Swaps cancel out.', { offensive: true, copies: 1 }),
   Desperation: def('Desperation', 'highrisk', 'Reroll all your hidden dice. These dice cannot be changed by any effect at the end of the round. If you play a second Desperation, it rerolls all of your dice, including the one your opponent sees, and locks them again.', { copies: 3 }),
   Chaos: def('Chaos', 'highrisk', 'Reroll 1 random die from each player.', { offensive: true, copies: 3 }),

@@ -476,13 +476,16 @@ describe('what happened, as the table sees it', () => {
     { id: 3, player: 0, kind: 'card', card: 'Fortune', answeredBy: 'Nullify' },
     { id: 4, player: 1, kind: 'pass' },
   ];
-  const shot: Shot = { id: 3, player: 1, chance: 0.2, eliminated: true, round: 2 };
+  const shot: Shot = { id: 3, player: 1, chance: 0.2, eliminated: true, drinks: 1, round: 2 };
 
   it('says which side did it from where you sit', () => {
     const e = eventsOf(feed, 0, shot, 120);
     expect(e.plays.map((p) => p.side)).toEqual(['me', 'opp', 'me', 'opp']);
     expect(eventsOf(feed, 1, shot, 120).plays.map((p) => p.side)).toEqual(['opp', 'me', 'opp', 'me']);
-    expect(e.shot).toEqual({ id: 3, side: 'opp', eliminated: true, elapsed: 120 });
+    expect(e.shot).toEqual({ id: 3, side: 'opp', eliminated: true, drinks: 1, elapsed: 120 });
+    expect(eventsOf(feed, 0, { ...shot, drinks: 2 }, 0).shot?.drinks).toBe(2);
+    // Anything else a screen was sent counts as a single drink.
+    expect(eventsOf(feed, 0, { ...shot, drinks: 7 }, 0).shot?.drinks).toBe(1);
   });
 
   it('names the card and its category only for a card that was played, and the defense only if it answered', () => {

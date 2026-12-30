@@ -26,6 +26,8 @@ import {
   DIE_REST_Y,
   DIE_SIZE,
   DRINK_MS,
+  drinkAt,
+  shotMs,
   FACE_VALUES,
   GLASS,
   GLASS_COUNT,
@@ -827,6 +829,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   let labels: TableLabels = { myName: '', oppName: '' };
   let ko: { side: Side; start: number; thumped?: boolean } | null = null;
   let drink: { side: Side; index: number; start: number } | null = null;
+  /** The second glass of an All In shot, waiting for the first to be put down. `start` is when it is due to begin. */
+  let nextDrink: { side: Side; index: number; start: number } | null = null;
   const shownLosses: Record<Side, number> = { me: 0, opp: 0 };
   let origin: { card: CardName; x: number; y: number; t: number } | null = null;
 
@@ -837,7 +841,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     let busy = false;
     const ambient = !options.reducedMotion && onScreen && !document.hidden;
     // Idle movement (flames, dust, breathing) is drawn at half speed, so it costs next to nothing.
-    if (ambient && stamp - lastFrame < FRAME_MS - 2 && tweens.length === 0 && !flying.length && !drink) {
+    if (ambient && stamp - lastFrame < FRAME_MS - 2 && tweens.length === 0 && !flying.length && !drink && !nextDrink) {
       raf = requestAnimationFrame(frame);
       return;
     }
@@ -994,7 +998,15 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       }
     }
 
-    // the shot
+    // the shot: when the first glass of an All In is down, the hand goes for the second
+    if (!drink && nextDrink) {
+      busy = true;
+      if (t >= nextDrink.start) {
+        const due = nextDrink;
+        nextDrink = null;
+        beginDrink(due.side, due.index, due.start);
+      }
+    }
     if (drink) {
       const ms = t - drink.start;
       const spot = glassSpots(drink.side)[drink.index];
@@ -1244,12 +1256,18 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     }
   }
 
-  function startDrink(side: Side, index: number, elapsed: number | null, eliminated: boolean) {
-    const done = options.reducedMotion || elapsed === null || elapsed >= DRINK_MS;
-    const start = now() - (done ? DRINK_MS + 1 : elapsed);
-    if (eliminated) ko = { side, start };
+  /**
+   * One shot: the glasses from `first` on, `drinks` of them, drunk one after the other with the same animation each.
+   * `elapsed` is how far into the whole shot we already are (null once it is over). The knock-out, if there is one,
+   * belongs to the last glass.
+   */
+  function startDrink(side: Side, first: number, elapsed: number | null, eliminated: boolean, drinks: number) {
+    const total = shotMs(drinks);
+    const done = options.reducedMotion || elapsed === null || elapsed >= total;
+    const start = now() - (done ? total + 1 : elapsed);
+    if (eliminated) ko = { side, start: start + drinkAt(drinks - 1) };
     if (done) {
-      setGlass(side, index, true);
+      for (let k = 0; k < drinks; k++) setGlass(side, first + k, true);
       return;
     }
     // A toast that side was in is over: the shot comes first.
@@ -1258,12 +1276,24 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       toastTaken(raised);
       endPart(raised, true);
     }
+    nextDrink = null;
+    for (let k = 0; k < drinks; k++) {
+      const at = start + drinkAt(k);
+      if (now() >= at + DRINK_MS) setGlass(side, first + k, true);
+      else if (now() >= at) beginDrink(side, first + k, at);
+      else nextDrink = { side, index: first + k, start: at };
+    }
+    schedule();
+  }
+
+  /** One glass, from the hand reaching for it. `start` may be a little in the past, so one already under way carries on. */
+  function beginDrink(side: Side, index: number, start: number) {
     drink = { side, index, start };
     glasses[side][index].drunk = false;
     const spot = glassSpots(side)[index];
     const ctl = hands[side].main;
     runHand(ctl, DRINK_MS, (ms) => drinkPose(side, spot, ms).hand);
-    // The track clock starts now, so a shot that is already under way carries on from where it is.
+    // The track clock starts now, so a drink that is already under way carries on from where it is.
     if (ctl.track) ctl.track.start = start;
     schedule();
   }
@@ -1331,7 +1361,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     const losses = lastSnap ? lastSnap[side].losses : 0;
     const index = Math.min(GLASS_COUNT - 1, losses);
     const g = glasses[side][index];
-    if (!g || g.drunk || losses >= GLASS_COUNT || (drink && drink.side === side)) return null;
+    if (!g || g.drunk || losses >= GLASS_COUNT || (drink && drink.side === side) || (nextDrink && nextDrink.side === side)) return null;
     const part: ToastPart = { side, index, spot: glassSpots(side)[index], mode, start, local0, track: null, cheered: false };
     toast.parts[side] = part;
     retrack(part);
@@ -1863,16 +1893,20 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       const list = glasses[side];
       const isNewShot = !!shot && shot.id !== lastShotId && shot.side === side && losses > shownLosses[side];
       const lastIndex = Math.min(GLASS_COUNT - 1, Math.max(0, losses - 1));
+      // The glasses this shot drinks: the last one, or the last two after All In (fewer if that is all that are left).
+      const wanted = shot ? Math.max(1, Math.min(shot.drinks, GLASS_COUNT)) : 1;
+      const drinks = Math.max(1, Math.min(wanted, GLASS_COUNT - Math.max(0, losses - wanted), lastIndex + 1));
+      const firstIndex = lastIndex - drinks + 1;
       list.forEach((g, i) => {
         const wantDrunk = i < losses;
-        const animating = (drink?.side === side && drink.index === i) || holdsGlass(side, i);
+        const animating = (drink?.side === side && drink.index === i) || (nextDrink?.side === side && nextDrink.index === i) || holdsGlass(side, i);
         if (animating) return;
-        if (isNewShot && i === lastIndex) return;
+        if (isNewShot && i >= firstIndex && i <= lastIndex) return;
         if (g.drunk !== wantDrunk || (!wantDrunk && !g.drunk && g.group.rotation.z !== 0)) setGlass(side, i, wantDrunk);
         g.coaster.visible = i === Math.min(losses, GLASS_COUNT - 1) && losses < GLASS_COUNT;
       });
       if (isNewShot && shot) {
-        startDrink(side, lastIndex, shot.elapsed, shot.eliminated);
+        startDrink(side, firstIndex, shot.elapsed, shot.eliminated, drinks);
         list.forEach((g, i) => (g.coaster.visible = i === Math.min(losses, GLASS_COUNT - 1) && losses < GLASS_COUNT));
       }
       shownLosses[side] = losses;
@@ -1890,6 +1924,7 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     puffs.clear();
     ko = null;
     drink = null;
+    nextDrink = null;
     standeeGroup.rotation.x = 0;
     standeeShadow.visible = true;
     stars.forEach((s) => (s.visible = false));

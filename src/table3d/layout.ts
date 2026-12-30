@@ -7,7 +7,7 @@
 import { CARD_DEFS } from '../engine/cards';
 import type { CardCategory, CardName, MatchView, PlayerId } from '../engine/types';
 import { Rng } from '../engine/rng';
-import type { FeedEntry, Shot } from '../ui/text';
+import { drinksOf, type FeedEntry, type Shot } from '../ui/text';
 
 export type Vec3 = [number, number, number];
 /** x, y, z, w */
@@ -110,6 +110,8 @@ export interface ShotEvent {
   id: number;
   side: 'me' | 'opp';
   eliminated: boolean;
+  /** How many glasses are drunk, one after the other: 2 after All In, otherwise 1. */
+  drinks: number;
   /** Milliseconds since the shot began, or null once it is over. */
   elapsed: number | null;
 }
@@ -131,7 +133,7 @@ export function eventsOf(feed: FeedEntry[], you: PlayerId, shot: Shot | null, el
   }));
   return {
     plays,
-    shot: shot ? { id: shot.id, side: shot.player === you ? 'me' : 'opp', eliminated: shot.eliminated, elapsed } : null,
+    shot: shot ? { id: shot.id, side: shot.player === you ? 'me' : 'opp', eliminated: shot.eliminated, drinks: drinksOf(shot), elapsed } : null,
   };
 }
 
@@ -655,8 +657,14 @@ function holdPose(side: 'me' | 'opp', card: Vec3): HandPose {
 
 // ------------------------------------------------------------------ the shot
 
-/** One Drink Roulette shot, start to finish. The 2D screen's own shot animation is the same length. */
+/** One drink, start to finish: the glass is lifted, drunk and put down. The 2D screen's own animation is the same length. */
 export const DRINK_MS = 3300;
+/** The pause between two drinks in a row (All In), while the hand sets the empty glass down and reaches for the next. */
+export const DRINK_GAP_MS = 500;
+/** When the drink after `done` others begins, counted from the start of the shot: 0 for the first. */
+export const drinkAt = (done: number): number => done * (DRINK_MS + DRINK_GAP_MS);
+/** The whole shot, from the first glass being picked up to the last being put down. */
+export const shotMs = (drinks: number): number => drinkAt(drinks - 1) + DRINK_MS;
 /** When a drink that is one too many hits. */
 export const KO_AT_MS = 2350;
 /** How long the fall takes (see `fallAngle`). */
@@ -666,6 +674,8 @@ export const KO_FALL_MS = 700;
  * the same moment the stylesheet reveals the verdict (`calc(3000ms - var(--el))`). Nothing on the page may say it sooner.
  */
 export const VERDICT_AT_MS = 3000;
+/** The same moment for a shot of more than one drink: the verdict belongs to the last glass, so it waits for it. */
+export const verdictAtMs = (drinks: number): number => drinkAt(drinks - 1) + VERDICT_AT_MS;
 
 /** How far the cut-out leans over its glass, sideways, at most. */
 export const LEAN_X = 1.3;

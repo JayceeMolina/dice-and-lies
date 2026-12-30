@@ -15,7 +15,14 @@ export interface Shot {
   player: PlayerId;
   chance: number;
   eliminated: boolean;
+  /** How many glasses the loser drinks, one after the other: 2 after All In, otherwise 1. */
+  drinks: number;
   round: number;
+}
+
+/** The number of drinks in a shot, always 1 or 2, whatever a screen was sent. */
+export function drinksOf(shot: { drinks?: number }): number {
+  return shot.drinks === 2 ? 2 : 1;
 }
 
 /**
@@ -24,7 +31,10 @@ export interface Shot {
  */
 export function shotNotice(shot: Shot, you: PlayerId): string {
   const who = shot.player === you ? 'You' : 'Opponent';
-  const fate = shot.eliminated ? 'took the shot and passed out' : 'took the shot and held it';
+  const two = drinksOf(shot) === 2;
+  const fate = shot.eliminated
+    ? two ? 'took two shots and passed out on the second' : 'took the shot and passed out'
+    : two ? 'took two shots and held them' : 'took the shot and held it';
   return `Drink Roulette (${odds(shot.chance)}): ${who} ${fate}.`;
 }
 

@@ -26,9 +26,12 @@ export function roundConfig(round: number): RoundConfig {
   return { dice: 5, targetMin: 13, targetMax: 22, cards: 8, actions: 3, turnCap: 7 };
 }
 
+/** How many shot glasses a player has. Six losses is one too many, and the sixth glass is certain. */
+export const GLASS_COUNT = 6;
+
 /** Elimination chance after the given number of losses: 1/6, 1/5, 1/4, 1/3, 1/2, then certain. */
 export function lossesToChance(losses: number): number {
-  if (losses >= 6) return 1;
+  if (losses >= GLASS_COUNT) return 1;
   return 1 / (7 - Math.max(1, losses));
 }
 

@@ -1,6 +1,6 @@
 import { CARD_DEFS, CATEGORIES } from './cards';
 import { newPile, shuffle } from './pile';
-import { DIE_SIDES, FORTUNE_REWARD, REFRESH_AFTER_ROUNDS, lossesToChance, roundConfig } from './config';
+import { DIE_SIDES, FORTUNE_REWARD, GLASS_COUNT, REFRESH_AFTER_ROUNDS, lossesToChance, roundConfig } from './config';
 import { Rng } from './rng';
 import type {
   Action,
@@ -518,8 +518,11 @@ export class Match {
     const r = s.roulette!;
     const events: GameEvent[] = [];
     const eliminated = this.rng.next() < r.chance;
+    // The loser drinks a glass for each loss, one after the other: two after All In. The check above is for the last one.
+    const before = s.players[r.player].losses;
+    const drinks = Math.max(1, Math.min(r.lossesAfter - before, GLASS_COUNT - before));
     s.players[r.player].losses = r.lossesAfter;
-    events.push({ type: 'rouletteSpun', player: r.player, chance: r.chance, eliminated });
+    events.push({ type: 'rouletteSpun', player: r.player, chance: r.chance, eliminated, drinks });
     s.roulette = null;
     if (eliminated) {
       s.winner = other(r.player);

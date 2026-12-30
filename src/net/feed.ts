@@ -35,7 +35,7 @@ export class FeedTracker {
     for (const e of events) {
       if (e.type === 'roundStarted') this.reset();
       if (e.type === 'rouletteSpun') {
-        this.lastShot = { id: ++this.shotId, player: e.player, chance: e.chance, eliminated: e.eliminated, round };
+        this.lastShot = { id: ++this.shotId, player: e.player, chance: e.chance, eliminated: e.eliminated, drinks: e.drinks, round };
       }
       const item = feedItem(e);
       if (!item) continue;

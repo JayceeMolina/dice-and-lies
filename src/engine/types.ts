@@ -266,7 +266,8 @@ export type GameEvent =
   /** Some of a player's used cards were shuffled back into their pile. Public: both players can work out when it happens. */
   | { type: 'pileRefreshed'; player: PlayerId; cards: CardName[] }
   | { type: 'roundEnded'; result: RoundResult }
-  | { type: 'rouletteSpun'; player: PlayerId; chance: number; eliminated: boolean }
+  /** `drinks` is how many glasses the loser drinks: 2 after All In, otherwise 1 (and never more than the glasses they have left). */
+  | { type: 'rouletteSpun'; player: PlayerId; chance: number; eliminated: boolean; drinks: number }
   | { type: 'matchOver'; winner: PlayerId };
 
 export type Result = { ok: true; events: GameEvent[] } | { ok: false; error: string };

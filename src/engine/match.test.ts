@@ -196,6 +196,31 @@ describe('turns and scoring', () => {
     expect(m.state.roulette).toEqual({ player: 1, chance: 1 / 5, lossesAfter: 2 });
   });
 
+  it('the shot after All In is two drinks, and after a normal loss one', () => {
+    const spinned = (allIn: boolean, losses = 0) => {
+      const m = setup();
+      setDice(m, 0, [3, 3, 3]);
+      setDice(m, 1, [6, 6, 6]);
+      m.state.target = 10;
+      m.state.players[1].losses = losses;
+      if (allIn) must(m.dispatch({ type: 'play', player: 0, cardId: give(m, 0, 'All In') }));
+      else must(m.dispatch({ type: 'pass', player: 0 }));
+      must(m.dispatch({ type: 'pass', player: 1 }));
+      if (allIn) must(m.dispatch({ type: 'pass', player: 0 }));
+      expect(m.state.roulette?.player).toBe(1);
+      const r = must(m.dispatch({ type: 'spinRoulette' }));
+      return { events: r, m };
+    };
+    const shot = (o: { events: GameEvent[] }) => o.events.find((e) => e.type === 'rouletteSpun') as Extract<GameEvent, { type: 'rouletteSpun' }>;
+    expect(shot(spinned(false)).drinks).toBe(1);
+    const two = spinned(true);
+    expect(shot(two).drinks).toBe(2);
+    expect(two.m.state.players[1].losses === 2 || two.m.state.phase === 'matchOver').toBe(true);
+    // With one glass left there is only one more to drink, however many losses it counts for.
+    expect(shot(spinned(true, 5)).drinks).toBe(1);
+    expect(shot(spinned(true, 4)).drinks).toBe(2);
+  });
+
   it('Fate Swap exchanges totals at scoring', () => {
     const m = setup();
     setDice(m, 0, [3, 3, 3]);

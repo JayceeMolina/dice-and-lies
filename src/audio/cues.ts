@@ -6,7 +6,7 @@
  */
 import { CARD_DEFS } from '../engine/cards';
 import type { CardCategory, CardName, PlayerId } from '../engine/types';
-import { DRINK_MS, KO_AT_MS } from '../table3d/layout';
+import { DRINK_MS, KO_AT_MS, drinkAt } from '../table3d/layout';
 
 export type Cue =
   | 'click'
@@ -55,7 +55,7 @@ export interface SoundFrame {
   myTurn: boolean;
   feed: FrameFeedEntry[];
   /** The last Drink Roulette shot, still shown, or null. */
-  shot: { id: number; player: PlayerId; eliminated: boolean } | null;
+  shot: { id: number; player: PlayerId; eliminated: boolean; drinks: number } | null;
   /** Milliseconds since that shot began, or null once it has finished. */
   shotElapsed: number | null;
   /** The most losses either player has. */
@@ -113,21 +113,23 @@ function feedCues(e: FrameFeedEntry, you: PlayerId, at: number): ScheduledCue[] 
   }
 }
 
-/** One shot, start to finish, the same timeline as the animation. `elapsed` is how far into it we already are, in ms. */
-export function shotCues(player: PlayerId, eliminated: boolean, you: PlayerId, elapsed: number): ScheduledCue[] {
+/**
+ * One shot, start to finish, the same timeline as the animation. `elapsed` is how far into it we already are, in ms.
+ * With `drinks` of 2 (All In) the whole drink is heard twice, one after the other, and only the last one can knock them out.
+ */
+export function shotCues(player: PlayerId, eliminated: boolean, you: PlayerId, elapsed: number, drinks = 1): ScheduledCue[] {
   const side = sideOf(player, you);
   const mine = player === you;
   const at = (ms: number, cue: Cue): ScheduledCue => ({ cue, delay: (ms - elapsed) / 1000, side });
-  const all: ScheduledCue[] = [
-    at(650, 'clink'),
-    at(1550, 'gulp'),
-    at(1750, 'gulp'),
-    at(1950, 'gulp'),
-    ...(eliminated ? [at(KO_AT_MS, 'knockout')] : []),
-    at(2900, 'tipOver'),
-    // The result, a moment after the glass is down. The loser of the round is the one who drinks.
-    { cue: eliminated ? (mine ? 'defeat' : 'victory') : mine ? 'lose' : 'win', delay: (DRINK_MS + 150 - elapsed) / 1000 },
-  ];
+  const all: ScheduledCue[] = [];
+  for (let k = 0; k < drinks; k++) {
+    const t0 = drinkAt(k);
+    all.push(at(t0 + 650, 'clink'), at(t0 + 1550, 'gulp'), at(t0 + 1750, 'gulp'), at(t0 + 1950, 'gulp'));
+    if (eliminated && k === drinks - 1) all.push(at(t0 + KO_AT_MS, 'knockout'));
+    all.push(at(t0 + 2900, 'tipOver'));
+  }
+  // The result, a moment after the last glass is down. The loser of the round is the one who drinks.
+  all.push({ cue: eliminated ? (mine ? 'defeat' : 'victory') : mine ? 'lose' : 'win', delay: (drinkAt(drinks - 1) + DRINK_MS + 150 - elapsed) / 1000 });
   return all.filter((c) => c.delay >= -0.02).map((c) => ({ ...c, delay: Math.max(0, c.delay) }));
 }
 
@@ -163,7 +165,7 @@ export function cuesFor(heard: Heard | null, f: SoundFrame): { cues: ScheduledCu
   }
 
   if (f.shot && f.shot.id > heard.shotId && f.shotElapsed !== null) {
-    cues.push(...shotCues(f.shot.player, f.shot.eliminated, f.you, f.shotElapsed));
+    cues.push(...shotCues(f.shot.player, f.shot.eliminated, f.you, f.shotElapsed, f.shot.drinks));
   }
 
   if (f.myTurn && !heard.myTurn && f.round === heard.round) cues.push({ cue: 'turn', delay: 0.2 });

@@ -11,9 +11,9 @@ import type { GameApi } from './game';
 import type { Shot } from './text';
 import { guideIsOpen, toggleGuide } from './guide';
 import { avatarSprite, categorySprite, glassSprite } from './sprites';
-import { callNote, faceDownNote, odds, settledCalls, type FeedEntry } from './text';
+import { callNote, drinksOf, faceDownNote, odds, settledCalls, type FeedEntry } from './text';
 import { say } from './announce';
-import { DRINK_MS, VERDICT_AT_MS } from '../table3d/layout';
+import { drinkAt, shotMs, verdictAtMs } from '../table3d/layout';
 import type { Picker, Pickers } from '../table3d/scene';
 import { announceCall, noteCardOrigin, setTable3d, stageFor, table3dBroken, table3dEnabled } from '../table3d/stage';
 import { sound } from '../audio/engine';
@@ -43,8 +43,11 @@ export const freshUi = (): UiState => ({ selected: null, params: {}, link: null,
 /** A second tap on Pass within this long confirms it. A stray tap just times out. */
 export const PASS_CONFIRM_MS = 3000;
 
-/** How long the shot animation runs. The 3D drink and the tray in the stylesheet are the same length. */
-const SHOT_ANIM_MS = DRINK_MS;
+/**
+ * How long a shot's animation runs. The 3D drink and the tray in the stylesheet are the same length. After All In it is two
+ * drinks one after the other, and everything that waits for the end of a shot waits for the second one.
+ */
+const shotLength = (shot: Shot): number => shotMs(drinksOf(shot));
 
 interface Ctx {
   game: GameApi;
@@ -208,8 +211,8 @@ function soundStep(ctx: Ctx, shot: Shot | null): void {
     you: ctx.you,
     myTurn: ctx.myTurn,
     feed: game.feed,
-    shot: shot ? { id: shot.id, player: shot.player, eliminated: shot.eliminated } : null,
-    shotElapsed: shot && ui.shotSeen === shot.id ? shotAge(ui) : null,
+    shot: shot ? { id: shot.id, player: shot.player, eliminated: shot.eliminated, drinks: drinksOf(shot) } : null,
+    shotElapsed: shot && ui.shotSeen === shot.id ? shotAge(ui, shot) : null,
     maxLosses: Math.max(v.me.losses, v.opponent.losses),
   });
   heard = result.heard;
@@ -250,9 +253,9 @@ function callStep(ctx: Ctx): void {
 }
 
 /** How long ago the shot began, in ms, or null once its animation is over. */
-function shotAge(ui: UiState): number | null {
+function shotAge(ui: UiState, shot: Shot): number | null {
   const el = Date.now() - ui.shotStart;
-  return el < SHOT_ANIM_MS ? el : null;
+  return el < shotLength(shot) ? el : null;
 }
 
 // ------------------------------------------------------------------- dice
@@ -902,6 +905,8 @@ function status(ctx: Ctx): HTMLElement {
         const mine = v.roulette.player === ctx.you;
         const who = mine ? 'You lost the round and take' : `${ctx.oppName} lost the round and takes`;
         const n = Math.max(1, Math.round(1 / v.roulette.chance));
+        // All In makes it two losses: two shots, one after the other, and the tolerance check is for the second.
+        const shots = v.roulette.lossesAfter - (mine ? v.me.losses : v.opponent.losses);
         // Against the bot you press the button for both. Between people, only the loser does.
         const canPress = !game.online || mine;
         body.push(
@@ -909,9 +914,13 @@ function status(ctx: Ctx): HTMLElement {
           h(
             'p',
             {},
-            n === 1
-              ? `${who} a shot with no tolerance left, so passing out is certain.`
-              : `${who} a shot. Tolerance check: one of these ${n} glasses is one too many (${odds(v.roulette.chance)}).`,
+            shots >= 2
+              ? n === 1
+                ? `${who} two shots (All In), one after the other, with no tolerance left, so passing out is certain.`
+                : `${who} two shots (All In), one after the other. The second is the tolerance check: one of these ${n} glasses is one too many (${odds(v.roulette.chance)}).`
+              : n === 1
+                ? `${who} a shot with no tolerance left, so passing out is certain.`
+                : `${who} a shot. Tolerance check: one of these ${n} glasses is one too many (${odds(v.roulette.chance)}).`,
           ),
           h('div', { class: 'tray-glasses' }, ...Array.from({ length: n }, () => h('span', { class: 'glass' }, glassSprite('full')))),
           canPress
@@ -927,6 +936,7 @@ function status(ctx: Ctx): HTMLElement {
         game.lastShot && !ctx.three ? shotReveal(game.lastShot, el) : null,
         afterShot(
           el,
+          game.lastShot,
           h('p', {}, game.notice || (v.lastResult?.winner === null ? 'Tie. Nobody takes a shot.' : 'Round complete.')),
           readyButton(ctx, `Start round ${v.round + 1}`, () => ctx.act({ type: 'nextRound' })),
         ),
@@ -948,7 +958,7 @@ function status(ctx: Ctx): HTMLElement {
               data: {
                 key: `over-${v.winner === ctx.you ? 'win' : 'lose'}`,
                 fx: v.winner === ctx.you ? 'win' : 'lose',
-                delay: el === null ? 0 : Math.max(0, VERDICT_AT_MS - el),
+                delay: el === null || !game.lastShot ? 0 : Math.max(0, verdictAtMs(drinksOf(game.lastShot)) - el),
                 // While it waits, the fade-in of the held block is its entrance.
                 ...(el === null ? { enter: 'pop' } : {}),
               },
@@ -959,6 +969,7 @@ function status(ctx: Ctx): HTMLElement {
         game.lastShot && !ctx.three ? shotReveal(game.lastShot, el) : null,
         afterShot(
           el,
+          game.lastShot,
           game.notice ? h('p', {}, game.notice) : null,
           readyButton(ctx, game.online ? 'Rematch' : 'New match', ctx.newMatch),
         ),
@@ -1004,7 +1015,8 @@ function status(ctx: Ctx): HTMLElement {
     ...body,
   );
   // Lets a redraw in the middle of the shot animation carry on from where it was.
-  if (anim !== null) box.style.setProperty('--el', `${anim}ms`);
+  // (The stylesheet's timings are for the last drink, so a shot of two starts that far back: `--el` is negative until then.)
+  if (anim !== null) box.style.setProperty('--el', `${anim - (game.lastShot ? drinkAt(drinksOf(game.lastShot) - 1) : 0)}ms`);
   return box;
 }
 
@@ -1054,12 +1066,12 @@ function heldForShot(el: number | null, child: HTMLElement): HTMLElement {
  * What comes after the shot: the verdict and the button. While the shot animation is still playing, a short
  * line holds the same space, so nothing jumps when the result fades in.
  */
-function afterShot(el: number | null, ...children: (HTMLElement | null)[]): HTMLElement {
+function afterShot(el: number | null, shot: Shot | null, ...children: (HTMLElement | null)[]): HTMLElement {
   const playing = el !== null;
   return h(
     'div',
     { class: playing ? 'after-slot anim' : 'after-slot' },
-    playing ? h('p', { class: 'shot-wait' }, 'Here goes the shot…') : null,
+    playing ? h('p', { class: 'shot-wait' }, shot && drinksOf(shot) === 2 ? 'All In: here go two shots…' : 'Here goes the shot…') : null,
     h('div', { class: playing ? 'after-shot anim' : 'after-shot' }, ...children),
   );
 }
@@ -1089,7 +1101,7 @@ function shotElapsed(ui: UiState, shot: Shot, room?: string): number | null {
     if (room !== undefined && ui.shotStart === now) rememberShot(room, shot.id, now);
   }
   const el = now - ui.shotStart;
-  return el < SHOT_ANIM_MS ? el : null;
+  return el < shotLength(shot) ? el : null;
 }
 
 /**
@@ -1103,7 +1115,7 @@ function shotReveal(shot: Shot, elapsed: number | null): HTMLElement {
   const n = Math.max(1, Math.round(1 / shot.chance));
   const picked = (shot.round * 3 + shot.player) % n;
   const animating = elapsed !== null;
-  return h(
+  const tray = h(
     'div',
     {
       class: `tray-glasses revealed ${shot.eliminated ? 'ko' : 'safe'}${animating ? ' anim' : ''}`,
@@ -1118,6 +1130,9 @@ function shotReveal(shot: Shot, elapsed: number | null): HTMLElement {
       ),
     ),
   );
+  // The tray's shuffle and pick belong to the last drink of the shot, so with two it holds still through the first.
+  if (elapsed !== null) tray.style.setProperty('--el', `${elapsed - drinkAt(drinksOf(shot) - 1)}ms`);
+  return tray;
 }
 
 function resultPanel(ctx: Ctx): HTMLElement | null {
