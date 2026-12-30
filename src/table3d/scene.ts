@@ -33,6 +33,10 @@ import {
   GLASS_COUNT,
   HOVER_IN_MS,
   PILE_MAX,
+  RETURN_GAP_MS,
+  RETURN_MS,
+  RETURN_REDUCED_MS,
+  returnPose,
   PLACE_MS,
   PLAY_MS,
   TABLE,
@@ -445,9 +449,12 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
   };
   const backMats = [cardEdge, cardEdge, cardTop, cardEdge, cardEdge, cardEdge];
   const cards: Record<Side, CardRig[]> = { me: [], opp: [] };
-  const pile: THREE.Mesh[] = [];
+  /** Cards that have been played, in the order they landed, with whose each one is. */
+  const pile: Array<{ mesh: THREE.Mesh; side: Side }> = [];
   const flying: Array<{ mesh: THREE.Mesh; flight: CardFlight; side: Side; handDone: boolean }> = [];
   const leaving: Array<{ mesh: THREE.Mesh; start: number; dir: number }> = [];
+  /** Played cards on their way back to whoever played them. */
+  const returning: Array<{ mesh: THREE.Mesh; side: Side; from: CardPose; start: number }> = [];
 
   const fanGeo = keep(new THREE.BoxGeometry(CARD_W, CARD_H, 0.02));
   const fanMats = [cardEdge, cardEdge, cardEdge, cardEdge, cardTop, cardEdge];
@@ -976,13 +983,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       setCardPose(fl.mesh, p);
       if (ms >= PLAY_MS) {
         flying.splice(i, 1);
-        pile.push(fl.mesh);
-        while (pile.length > PILE_MAX) {
-          const old = pile.shift();
-          if (old) {
-            scene.remove(old);
-          }
-        }
+        pile.push({ mesh: fl.mesh, side: fl.side });
+        capPile();
       }
     }
     for (let i = leaving.length - 1; i >= 0; i--) {
@@ -995,6 +997,17 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
       if (u >= 1) {
         scene.remove(l.mesh);
         leaving.splice(i, 1);
+      }
+    }
+    for (let i = returning.length - 1; i >= 0; i--) {
+      const r = returning[i];
+      const ms = t - r.start;
+      busy = true;
+      if (ms < 0) continue;
+      setCardPose(r.mesh, returnPose(r.from, r.side, ms, options.reducedMotion));
+      if (ms >= (options.reducedMotion ? RETURN_REDUCED_MS : RETURN_MS[r.side])) {
+        scene.remove(r.mesh);
+        returning.splice(i, 1);
       }
     }
 
@@ -1649,11 +1662,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     say(`${name} ${verb} ${card}`, category, side);
     if (options.reducedMotion) {
       setCardPose(mesh, { pos: [slot.x, slot.y, slot.z], yaw: slot.yaw, pitch: -Math.PI });
-      pile.push(mesh);
-      while (pile.length > PILE_MAX) {
-        const old = pile.shift();
-        if (old) scene.remove(old);
-      }
+      pile.push({ mesh, side });
+      capPile();
       return;
     }
     const flight: CardFlight = { start: now() + delay, from, kind: 'play', to: slot, side };
@@ -1848,8 +1858,33 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     schedule();
   }
 
-  function clearPile() {
-    for (const m of pile.splice(0)) leaving.push({ mesh: m, start: now(), dir: 1 });
+  /** A played card goes back to the hand it came from: it is seen to leave, not to shrink away. */
+  function sendHome(card: { mesh: THREE.Mesh; side: Side }, wait: number) {
+    const m = card.mesh;
+    const from: CardPose = { pos: [m.position.x, m.position.y, m.position.z], yaw: m.rotation.y, pitch: m.rotation.x };
+    returning.push({ mesh: m, side: card.side, from, start: now() + wait });
+    schedule();
+  }
+
+  /** The heap only holds so many: when one more lands, the one at the bottom is taken home. */
+  function capPile() {
+    while (pile.length > PILE_MAX) {
+      const old = pile.shift();
+      if (old) sendHome(old, 0);
+    }
+  }
+
+  /**
+   * The next round: the cards on the pile go home, the top one first. At the start of a new match they are just put
+   * away, because nothing that came before it is still on the table.
+   */
+  function clearPile(instant = false) {
+    const cards = pile.splice(0);
+    if (instant) {
+      for (const c of cards) scene.remove(c.mesh);
+    } else {
+      cards.reverse().forEach((c, i) => sendHome(c, options.reducedMotion ? 0 : i * RETURN_GAP_MS));
+    }
     schedule();
   }
 
@@ -1932,7 +1967,8 @@ export async function createTable(host: HTMLCanvasElement, options: TableOptions
     glasses.opp.forEach((_, i) => setGlass('opp', i, false));
     shownLosses.me = 0;
     shownLosses.opp = 0;
-    clearPile();
+    clearPile(true);
+    for (const r of returning.splice(0)) scene.remove(r.mesh);
   }
 
   let bufferKey = '';

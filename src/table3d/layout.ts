@@ -241,14 +241,18 @@ export function cardSpots(count: number, side: 'me' | 'opp'): Array<Spot & { y: 
     return { x: CARDS_OPP[0] - off, z: CARDS_OPP[1] - wobble, y, yaw: Math.PI + (i % 2 ? 0.05 : -0.04) };
   });
 }
-/** Played cards end up here, in the near left corner beside the target chip, face up, one on top of the other. Cleared when a round starts. */
+/**
+ * Played cards end up here, in the near left corner beside the target chip, face up, in a loose heap: each one is
+ * a little off the one below and turned a little, so the heap reads as cards and every one can be seen.
+ * At the start of the next round each goes back to the hand of whoever played it.
+ */
 export const PILE: Vec3 = [-3.55, 0, 1.45];
 export const PILE_MAX = 10;
 export const pileSpot = (n: number): Spot & { y: number } => ({
-  x: PILE[0] + (((n * 37) % 7) - 3) * 0.02,
-  z: PILE[2] + (((n * 53) % 5) - 2) * 0.02,
+  x: PILE[0] + (((n * 37) % 7) - 3) * 0.028,
+  z: PILE[2] + (((n * 53) % 5) - 2) * 0.05,
   y: 0.014 + n * 0.026,
-  yaw: (((n * 29) % 9) - 4) * 0.045,
+  yaw: (((n * 29) % 9) - 4) * 0.055,
 });
 
 // ------------------------------------------------------------------ dice faces
@@ -626,6 +630,30 @@ export function playPose(from: CardPose, side: 'me' | 'opp', pile: Spot & { y: n
   const pos = mixV(hover, [pile.x, pile.y, pile.z], u);
   pos[1] += Math.sin(Math.PI * u) * 0.35;
   return { pos, yaw: mix(toYaw, toYaw === 0 ? pile.yaw : Math.PI * 2 + pile.yaw, u), pitch: mix(HOVER_PITCH, -Math.PI, u), scale: mix(HOVER_SCALE, 1, u) };
+}
+
+/** How long a used card takes to go home, and how long one waits for the card above it to go first. */
+export const RETURN_MS = { me: 820, opp: 1100 } as const;
+export const RETURN_GAP_MS = 110;
+/** A quick straight slide in place of the flight, for anyone who asked for less motion. */
+export const RETURN_REDUCED_MS = 320;
+
+/**
+ * Where a used card goes when it is taken home: out past the near edge of the picture for you, and behind the cut-out
+ * of your opponent (which stands at z -3.25) for them. Either way it is out of sight by the time it gets there, so it
+ * is never seen to simply vanish.
+ */
+export const returnSpot = (side: 'me' | 'opp'): Vec3 => (side === 'me' ? [-0.9, 0.5, 4.3] : [0.1, 1.1, -4.1]);
+
+/** A card on the pile goes back to its owner: it lifts, turns over in the air and flies home, in an arc. */
+export function returnPose(from: CardPose, side: 'me' | 'opp', ms: number, reduced = false): CardPose {
+  const dur = reduced ? RETURN_REDUCED_MS : RETURN_MS[side];
+  const u = smooth(clamp01(ms / dur));
+  const to = returnSpot(side);
+  const pos = mixV(from.pos, to, u);
+  if (!reduced) pos[1] += Math.sin(Math.PI * u) * (side === 'me' ? 0.8 : 1.6);
+  const spin = reduced ? 0 : (side === 'me' ? 1 : -1) * 2.2 * u;
+  return { pos, yaw: from.yaw + spin, pitch: mix(from.pitch, from.pitch * 0.72, u), scale: 1 };
 }
 
 /**

@@ -50,6 +50,12 @@ import {
   pileSpot,
   placePose,
   playPose,
+  returnPose,
+  returnSpot,
+  RETURN_GAP_MS,
+  RETURN_MS,
+  RETURN_REDUCED_MS,
+  PILE_MAX,
   quatRotate,
   restQuat,
   seedOf,
@@ -213,11 +219,25 @@ describe('face-down cards, the pile and the chip', () => {
     for (const c of cardSpots(2, 'me')) expect(c.x - 0.44).toBeGreaterThan(rest.pos[0] + 0.4);
   });
 
-  it('the pile sits in the near left corner, clear of the dice and of their glasses', () => {
-    const p = pileSpot(0);
-    expect(p.x - 0.31).toBeGreaterThan(-TABLE.halfW);
-    expect(p.x + 0.31).toBeLessThan(-3.1);
-    for (const g of glassSpots('opp')) expect(Math.hypot(p.x - g[0], p.z - g[2])).toBeGreaterThan(GLASS.r + 0.5);
+  it('the pile sits in the near left corner, clear of the dice and of their glasses, however its cards are turned', () => {
+    for (let n = 0; n < PILE_MAX + 2; n++) {
+      const p = pileSpot(n);
+      // A card turned by `yaw` reaches this far either side of its middle.
+      const reachX = 0.31 * Math.abs(Math.cos(p.yaw)) + 0.44 * Math.abs(Math.sin(p.yaw));
+      expect(p.x - reachX).toBeGreaterThan(-TABLE.halfW);
+      expect(p.x + reachX).toBeLessThan(-3.0);
+      for (const g of glassSpots('opp')) expect(Math.hypot(p.x - g[0], p.z - g[2])).toBeGreaterThan(GLASS.r + 0.5);
+    }
+  });
+
+  it('every card of the heap can be told from the one under it, and they stack upwards', () => {
+    const seen = new Set<string>();
+    for (let n = 0; n < PILE_MAX; n++) {
+      const p = pileSpot(n);
+      seen.add(`${p.x.toFixed(3)} ${p.z.toFixed(3)} ${p.yaw.toFixed(3)}`);
+      if (n > 0) expect(p.y).toBeGreaterThan(pileSpot(n - 1).y);
+    }
+    expect(seen.size).toBe(PILE_MAX);
   });
 });
 
@@ -447,6 +467,48 @@ describe('cards in flight', () => {
       }
     });
   }
+
+  for (const side of SIDES) {
+    it(`${side}: a used card is taken home to its owner in a smooth arc, and is out of sight when it gets there`, () => {
+      const from: CardPose = { pos: [pile.x, pile.y, pile.z], yaw: pile.yaw, pitch: -Math.PI };
+      close(returnPose(from, side, 0).pos, from.pos);
+      const end = returnPose(from, side, RETURN_MS[side]);
+      close(end.pos, returnSpot(side));
+      // It is higher in the middle than a straight line would be, so it is seen to be carried, not slid.
+      const mid = returnPose(from, side, RETURN_MS[side] / 2);
+      expect(mid.pos[1]).toBeGreaterThan((from.pos[1] + returnSpot(side)[1]) / 2 + 0.4);
+      // It never changes size on the way, so it does not shrink into nothing.
+      for (let ms = 0; ms <= RETURN_MS[side] + 200; ms += 20) {
+        const p = returnPose(from, side, ms);
+        expect(finite(p.pos) && finite([p.yaw, p.pitch])).toBe(true);
+        expect(p.scale).toBe(1);
+      }
+    });
+  }
+
+  it('home is off the near edge of the picture for you and behind your opponent for them', () => {
+    // The cloth ends at z 2.3 and its rim at 2.85, and the bottom of the picture reaches the table at about 2.8.
+    expect(returnSpot('me')[2]).toBeGreaterThan(TABLE.halfD + TABLE.rim + 1);
+    // The opponent's cut-out stands at z -3.25.
+    expect(returnSpot('opp')[2]).toBeLessThan(-3.25 - 0.5);
+    expect(Math.abs(returnSpot('opp')[0])).toBeLessThan(1);
+  });
+
+  it('with less motion a card goes home in a short straight slide', () => {
+    const from: CardPose = { pos: [pile.x, pile.y, pile.z], yaw: pile.yaw, pitch: -Math.PI };
+    const mid = returnPose(from, 'me', RETURN_REDUCED_MS / 2, true);
+    const to = returnSpot('me');
+    close(mid.pos, [(from.pos[0] + to[0]) / 2, (from.pos[1] + to[1]) / 2, (from.pos[2] + to[2]) / 2], 1e-9);
+    expect(mid.yaw).toBeCloseTo(from.yaw, 9);
+    close(returnPose(from, 'me', RETURN_REDUCED_MS, true).pos, to);
+    expect(RETURN_REDUCED_MS).toBeLessThan(RETURN_MS.me);
+  });
+
+  it('the cards of one pile leave one after another, not all in the same instant', () => {
+    expect(RETURN_GAP_MS).toBeGreaterThan(40);
+    // The last of a full pile is gone about as soon as the slowest flight, not many seconds after.
+    expect((PILE_MAX - 1) * RETURN_GAP_MS + RETURN_MS.opp).toBeLessThan(2600);
+  });
 
   it('the other hand reaches for a card, follows it, lets go and goes home', () => {
     for (const side of SIDES) {
